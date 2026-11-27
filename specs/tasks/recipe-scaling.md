@@ -1,6 +1,6 @@
 # Scaling a recipe's quantities: study
 
-Status: **tasks 1 to 3 done (2026-11-25)**, reviewed (§8), on staging; the owner's trial changed the menu and the dishes' forms (§9). Validated by the owner (2026-11-24, §6: a view, the typed answer, linked recipes follow, servings later; **counts rounded to whole units**). The owner's request: "modifier les quantités
+Status: **in production (v46, `c40511e`, 2026-11-27)**: tasks 1 to 4 done, reviewed (§8), tried by the owner on staging, which changed the menu, the dishes' forms and typed factors (§9). Snapshot before migration 17: `vs_qwZGzZj52xvgc7mn7P5e6o3b`. Validated by the owner (2026-11-24, §6: a view, the typed answer, linked recipes follow, servings later; **counts rounded to whole units**). The owner's request: "modifier les quantités
 d'une recette proportionnellement": a recipe with 3 eggs made with 4; a recipe for a 20×30 cm dish
 made in a 30×40 cm one; a recipe doubled, halved, two thirds.
 
