@@ -80,5 +80,8 @@ notre propre correctif : on peut la prendre dès sa sortie, après les tests de 
 - Contournement en place : `mobile/spike/shared/src/app.rs` valide l'URL avec
   `Url::parse` avant d'appeler `Http::get`.
   Test : `bad_base_url_goes_offline_without_panicking`.
-- À faire (étapes 1, 4 à 8) : vérifier l'existant sur master, puis proposer une variante
-  sans panique (`HttpError::Url`), avec un test.
+- Issue publiée le 2026-12-15 : https://github.com/redbadger/crux/issues/730 (texte validé
+  par le propriétaire). Correction prête en local, sans changement d'API ; la PR attend que
+  les mainteneurs acceptent l'issue (`CONTRIBUTING.md` de Crux).
+- Pas de CLA ni de DCO chez Crux ; contributions sous le compte `BasileDuPlessis`, validées par
+  le propriétaire.

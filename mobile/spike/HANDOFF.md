@@ -120,7 +120,15 @@ Commité le 2026-12-15 (étape 0). Règles respectées : aucun `unwrap`, `src/` 
 
 ## Étapes suivantes
 1. ADR 1 et 2 acceptés le 2026-12-15.
-2. ADR 3, cas `crux_http` : reproduction, test, correction sans changer l'API (le builder garde
-   l'erreur), validation ; textes d'issue et de PR à faire valider. Cas BoltFFI
+2. ADR 3, cas `crux_http` : **prêt en local** (2026-12-15), dans `/tmp/upstream/` (volatile,
+   hors dépôt) : branche `fix/http-no-panic-on-bad-url` du clone `crux` (3 fichiers, 4 tests,
+   fmt + clippy CI + tests `crux_http` verts), portage 0.20 dans `crux-0.20` (le spike passe avec
+   `[patch.crates-io]` sur `crux_core` **et** `crux_http`), brouillons `drafts/issue.md` et
+   `drafts/pr.md`. Pas de CLA ni de DCO ; Crux veut une issue acceptée avant la PR ; pas d'entrée
+   de changelog (faite à la release). Avant la PR : vérifier que les 9 tests typegen TS et 2
+   doctests de `crux_core` échouent aussi sur master (environnement, `tsc` ?).
+   Issue publiée le 2026-12-15 : redbadger/crux#730 (compte `BasileDuPlessis`, auteur
+   `basile.duplessis@gmail.com`, validés par le propriétaire). PR (texte `drafts/pr.md`, à
+   faire valider à nouveau) quand les mainteneurs auront accepté l'issue. Cas BoltFFI
    `deployment_target` : texte d'issue à faire valider.
 3. Clore M0 : jeter ou archiver `mobile/spike/`, puis M1 (décisions §12 à demander avant).
