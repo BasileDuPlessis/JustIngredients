@@ -3,7 +3,7 @@
 - Statut : accepté (2026-12-15)
 - Date : 2026-12-15
 - Concerne : `mobile/` en entier ; plan `specs/tasks/mobile-app.md` §2, §4, §7, §11
-- Source : essai M0 (`mobile/spike/`, mesures dans `mobile/spike/MEASURES.md`)
+- Source : essai M0 (tag git `spike-m0`, dossier `mobile/spike/` ; mesures dans `mobile/docs/m0-mesures.md`)
 
 ## Contexte
 

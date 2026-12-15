@@ -1,9 +1,11 @@
 # Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
 
-Statut : plan, rien de construit.
+Statut : M0 fait (ADR 1 à 3), M1 à faire.
 - 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
   propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
+- 2026-12-15 : M0 clos. Le code de l'essai est retiré du dépôt et reste lisible au tag git
+  `spike-m0` ; les mesures sont dans `mobile/docs/m0-mesures.md`. Décisions 1 et 2 du §12 prises.
 
 UniFFI seul reste la solution de repli si l'essai M0 échoue (annexe). Ce plan remplace l'étude
 `android-app.md`.
@@ -237,11 +239,12 @@ dans l'app qui y mène. C'est le seul point hors lecture seule (décision 3).
 
 ## 12. Décisions pour le propriétaire
 
-Prise le 2026-12-15 : **Crux + BoltFFI**.
+Prises le 2026-12-15 :
+- **Crux + BoltFFI**.
+- `domain` partagé entre le serveur et le mobile, en déplaçant le code actuel (M2).
+- `mobile/` dans ce dépôt.
 
-Encore ouvertes :
-1. `domain` partagé entre le serveur et le mobile, en déplaçant le code actuel (recommandé).
-2. `mobile/` dans ce dépôt (recommandé) ou dans un dépôt séparé.
+Encore ouvertes (à demander avant M3, M4 et M11) :
 3. Suppression du compte depuis l'app, exigée par Apple : `DELETE /v1/me` (recommandé) ou renvoi
    vers le bot.
 4. Public : bêta (TestFlight + test interne) d'abord (recommandé), stores publics ensuite.
@@ -266,7 +269,17 @@ Encore ouvertes :
 | M10 | Essais sur de vrais téléphones contre le staging, revue de code indépendante | 2 j |
 | M11 | Stores : fiches, confidentialité, TestFlight et test interne | 2 j + délais de revue |
 
-**M0 en détail.** Dans `mobile/spike/`, à jeter ensuite :
+**Suivi amont (ADR 3).** Le travail est hors dépôt, dans `~/Documents/upstream/` :
+- `crux_http` (`Http::get` panique sur une URL invalide) : issue redbadger/crux#730, ouverte le
+  2026-12-15, en attente des mainteneurs. Correction sur la branche `fix/http-no-panic-on-bad-url`
+  du clone `crux` (portage 0.20 dans `crux-0.20`), poussée sur le fork `BasileDuPlessis/crux`.
+  Texte de la PR : `drafts/pr.md`, à faire valider de nouveau avant de l'ouvrir. Avant la PR,
+  vérifier que les 9 tests typegen TS et les 2 doctests de `crux_core` échouent aussi sur master.
+- BoltFFI (`deployment_target` non transmis à cargo) : brouillon
+  `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
+  l'instant (2026-12-15).
+
+**M0 en détail (fait, tag `spike-m0`).** Dans `mobile/spike/`, jeté ensuite :
 - un écran « liste de recettes » dont les effets `Http` (reqwest, contre un faux serveur local)
   et `Cache` (rusqlite) passent par le routeur en Rust, et dont `Render` va au natif ;
 - le même écran en SwiftUI sur un simulateur iPhone et en Compose sur un émulateur Android ;
