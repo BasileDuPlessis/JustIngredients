@@ -22,6 +22,7 @@ specs/
     ├── oauth.md                          # OAuth sign-in for claude.ai and ChatGPT (tranche 4, in production)
     ├── mcp-photos.md                     # Recipe photos through an assistant, read by Gemini (tranche 3, in production)
     ├── recipe-scaling.md                 # Scaling a recipe's quantities (×2, 4 eggs, a bigger dish; in production)
+    ├── mobile-app.md                     # Plan: iOS and Android apps, Rust core + Crux + BoltFFI + SwiftUI/Compose (not started)
     ├── linked-recipes.md                 # Design of phase U9 (linked recipes)
     ├── ingredient-sections.md            # Abandoned design, replaced by linked-recipes.md
     ├── observability.md                  # Plan O (Fly metrics, dashboards, alerts)
