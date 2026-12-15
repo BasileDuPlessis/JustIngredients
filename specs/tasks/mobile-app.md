@@ -1,0 +1,323 @@
+# Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
+
+Statut : plan, rien de construit.
+- 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
+  propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
+- 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
+
+UniFFI seul reste la solution de repli si l'essai M0 échoue (annexe). Ce plan remplace l'étude
+`android-app.md`.
+
+## 1. Objectif de la v1
+
+Lire ses recettes sur iPhone et sur Android, même hors ligne : liste, recherche, fiche (vue
+d'unités, mise à l'échelle, mémo, recettes liées). Lecture seule : la création (photo, texte)
+reste dans le bot et les assistants. Pas d'images : le serveur ne garde pas les photos.
+
+## 2. Architecture retenue
+
+Le code Rust est **dans l'app** : il est compilé en natif, dans un `.so` par processeur dans
+l'APK, et dans un XCFramework lié au binaire iOS. Il tourne sur le téléphone. Le serveur Fly ne
+sert qu'à `/v1`.
+
+```text
+   SwiftUI (iOS)                 Jetpack Compose (Android)
+   dessine le ViewModel,         dessine le ViewModel,
+   envoie des événements,        envoie des événements,
+   exécute les effets système    exécute les effets système
+        |                                  |
+  types Swift générés  ← BoltFFI →  types Kotlin générés   (jamais modifiés à la main)
+        +----------------+-----------------+
+                         |
+              shared : pont Crux + routeur d'effets
+                 |                          |
+        cœur Crux (app)            effets exécutés en Rust
+   update(event, model) → Command      Http  → reqwest + tokio  → API REST /v1
+   view(model) → ViewModel             Cache → rusqlite         → SQLite local
+                 |
+              domain  ←── aussi utilisé par le serveur (section 3.1)
+```
+
+**Les effets.** Le cœur ne fait aucune entrée-sortie : il **demande** des effets, et le
+routeur d'effets envoie chacun à un exécutant :
+- **en Rust**, écrit une fois : HTTP avec reqwest, cache avec rusqlite ;
+- **au natif** : Keychain et Keystore, navigateur de connexion (`ASWebAuthenticationSession`,
+  Custom Tabs), écran gardé allumé, et `Render` (« redessine »).
+
+L'état des écrans (chargement, erreurs, hors ligne, échelle) est **dans le cœur Rust** et non
+dans des ViewModels Swift et Kotlin. C'est un écart volontaire au document du propriétaire, qui
+le plaçait côté natif, accepté avec le choix de Crux.
+
+Règles non négociables, reprises du document du propriétaire :
+- une seule implémentation des règles métier, en Rust ;
+- deux interfaces réellement natives (ni WebView, ni Flutter, ni React Native, ni Tauri) ;
+- aucun appel à l'API depuis Swift ou Kotlin ;
+- aucune panique à travers la frontière FFI ;
+- aucun secret serveur dans l'app ;
+- les bindings et les bibliothèques sont générés depuis les mêmes sources.
+
+Exemple de code du cœur, de son test et des écrans : section 14.
+
+## 3. Ce que le document ne dit pas, ou ce qui ne colle pas encore au projet
+
+1. **« Une seule implémentation des règles métier » vaut aussi pour le serveur.**
+   - Les règles existent déjà dans le serveur : `src/units.rs`, `src/conversion.rs`,
+     `src/unit_view.rs`, `src/engine/scaling.rs`, `src/recipe_parts.rs`. Ils n'utilisent ni la
+     base ni tokio (vérifié le 2026-12-14). Restent à vérifier leurs appels à `search::fold`,
+     `validation::parse_*` et `extraction::mapping::format_quantity`.
+   - Ces fichiers **déménagent** dans `mobile/crates/domain`, et le serveur en dépend par chemin.
+     C'est le découpage en workspace qu'`engine-api.md` reportait.
+   - Le déménagement touche le serveur en production : il passe dans un PR mécanique, sans
+     changement de comportement.
+2. **Le « contrat OpenAPI existant » n'existe pas encore.**
+   - La porte `/v1` est conçue (`engine-api.md` §6) mais pas construite.
+   - Le serveur produit le document (`utoipa`) dans `mobile/contracts/openapi.yaml`.
+   - La CI échoue si le fichier commité diffère de celui produit.
+3. **Pagination** : `/v1/recipes` aura un curseur (nom replié, created_at, id), jamais un décalage
+   (`list_recipes` s'arrête à 500 aujourd'hui).
+4. **Synchronisation** : en lecture seule, elle se réduit à rafraîchir le cache.
+   - Le serveur fournit `updated_at` par recette et un `ETag`.
+   - Le cœur affiche le cache d'abord, puis la version à jour.
+   - Pas de résolution de conflits en v1.
+5. **Les fonctions système** sont des effets exécutés par le natif. Le cœur ne sait rien du
+   système.
+6. **WASM** : Crux et BoltFFI savent viser le web (même cœur), mais il n'y a **pas d'interface web
+   en v1**. La CI compile `domain` et le cœur pour `wasm32-unknown-unknown`, pour garder la
+   compatibilité. Le document du propriétaire citait wasm-bindgen ; BoltFFI le remplace pour
+   cette cible.
+7. **Design tokens** : un fichier JSON (couleurs, espacements, typographie) et un petit script
+   qui écrit une extension Swift et un fichier Kotlin. Pas d'outil JavaScript.
+
+## 4. Versions (vérifiées sur crates.io les 2026-12-14 et 15)
+
+On prend la dernière version stable sortie depuis au moins un mois ; une plus récente seulement
+après un essai. On fixe les versions exactes (`=x.y.z`), car Crux et BoltFFI sont en 0.x.
+
+| Crate / outil | Version | Remarque |
+|---|---|---|
+| crux_core, crux_http | 0.20.0 (2026-08-07) | le dépôt contient déjà un guide « Upgrading from 0.20 to 0.21 » : à vérifier à M0 si 0.21 est sortie |
+| crux_kv | 0.14.0 | seulement si un effet clé-valeur sert ; le cache passe par rusqlite |
+| boltffi + boltffi_cli | =0.32.1 | la version fixée par les exemples de Crux ; créé fin 2025, très actif |
+| facet | celle demandée par crux_core | génération des types Swift et Kotlin (`#[effect(facet_typegen)]`) |
+| tokio | 1.54 | pour les exécutants Rust (reqwest) |
+| reqwest | 0.13 | `rustls` seulement, comme le serveur (encore en 0.12) |
+| rustls-platform-verifier | 0.7 | certificats du système (Android demande une initialisation côté Kotlin) |
+| rusqlite | 0.43 (`bundled`) | 0.44 sortie le 2026-12-10, trop récente |
+| serde / serde_json, thiserror, tracing | 1.0, 2.0, 0.1 | `tracing` sort vers os_log et Logcat |
+| cargo-ndk | 4.1 | NDK r27 ou plus, pages de 16 Ko (`-z max-page-size=16384`), exigées par Google Play |
+
+Plateformes : iOS 17 minimum, Xcode à jour sur le Mac ; Android minSdk 26, targetSdk au niveau
+exigé par Google Play, Compose par son BOM. À confirmer à M0.
+
+Docs à lire avant M0, dans le dépôt `redbadger/crux` :
+- `docs/src/part-2/shell.md` (BoltFFI) ;
+- `docs/src/part-3/effect-router.md` (les effets exécutés en Rust ; à préférer aux middlewares) ;
+- les exemples `examples/counter-http` et `examples/counter-routing`.
+
+Le ticket ouvert #623 signale des « rough edges » pour les apps dont les effets sont routés
+vers Rust, c'est-à-dire notre cas.
+
+## 5. Serveur
+
+- **`/v1`** (`src/doors/api.rs`, derrière `src/doors/guard.rs`, mêmes limites et même journal que
+  `/mcp`) :
+  - `GET /v1/me` : langue et vue d'unités par défaut.
+  - `GET /v1/recipes?cursor=&q=` : id, nom, mémo, `updated_at`.
+  - `GET /v1/recipes/{id}?units=&lang=&scale=` : la fiche, comme `get_recipe`.
+  - Erreurs en `application/problem+json`. « Pas à vous » répond 404, jamais 403. `ETag` et `304`.
+- **OpenAPI** : `utoipa`, fichier commité et vérifié en CI (section 3.2).
+- **OAuth** :
+  - Deux clients publics avec PKCE : `ios.json` et `android.json`, documents CIMD servis par nous
+    et ajoutés à la liste autorisée.
+  - La liste des ressources passe de `[/mcp]` à `[/mcp, /v1]`.
+  - Retour par Universal Link (`/.well-known/apple-app-site-association`) et par App Link
+    (`/.well-known/assetlinks.json`) sur `https://just-ingredients.fly.dev/app/callback`. Pas de
+    schéma personnalisé.
+  - Le bot annonce « 🔗 App iPhone connectée » ; `/cle` liste la connexion.
+  - Bêta : `API_BETA_USERS`.
+
+## 6. Crates Rust (`mobile/crates/`)
+
+| Crate | Contenu | Dépend de |
+|---|---|---|
+| `domain` | `Recipe`, `Ingredient`, `Measure`, `UnitView`, `ScaleFactor`, conversion, échelle, découpage en parties, erreurs métier ; pur, compile en `wasm32` ; partagé avec le serveur | serde, thiserror, regex |
+| `app` | le cœur Crux : `Event`, `Effect` (`Render`, `Http`, `Cache`, `SecureStore`, `Browser`, `KeepAwake`), `Model`, `ViewModel` par écran, `update`, `view` ; aucune entrée-sortie ; testé sans réseau | domain, crux_core, crux_http |
+| `effects` | les exécutants Rust branchés sur le routeur : `Http` (reqwest, jeton porteur, renouvellement sur 401, timeout 10 s, 2 nouvelles tentatives avec attente aléatoire sur 429/503 et erreurs réseau), `Cache` (rusqlite, migrations numérotées) ; DTO serde vérifiés contre `openapi.yaml` | app, reqwest, tokio, rusqlite |
+| `shared` | le pont exporté par BoltFFI, le routeur d'effets, la génération des types Swift et Kotlin (`codegen`) | app, effects, boltffi |
+
+Les DTO sont écrits à la main (quatre routes) et un test de contrat les confronte aux exemples
+d'`openapi.yaml`. Les autres choix structurants passent en ADR dans `mobile/docs/adr/`.
+
+## 7. Frontière FFI
+
+- **Elle est minuscule et générée** : envoyer un événement, résoudre un effet, lire la vue.
+  Les messages sont sérialisés (bincode). Les types Swift et Kotlin sont générés depuis les types
+  Rust.
+- **Le thread graphique n'attend jamais.** Les effets Rust tournent sur tokio ; le natif
+  exécute les siens de façon asynchrone et rend le résultat au cœur.
+- **Annulation** : quitter un écran envoie un événement (`Leave`) ; le cœur ignore les
+  réponses périmées, chacune portant l'id de la requête.
+- **Cycle de vie** : un `Core` créé au démarrage de l'app, libéré à sa fermeture.
+- **Erreurs** : jamais d'exception vers le natif. Une erreur réseau ou de stockage devient un
+  événement, puis un état (« hors ligne », « reconnectez-vous ») dans le `ViewModel`, avec un
+  texte localisé. Les interfaces n'affichent jamais un texte d'erreur Rust brut.
+- **Paniques** : aucun `unwrap` (règle du projet, et le hook pre-push la vérifie), y compris
+  dans les tests et les exemples. `panic = "unwind"` dans le profil release. À M0, on vérifie
+  ce que BoltFFI fait d'une panique provoquée ; s'il ne l'intercepte pas, le pont l'entoure
+  d'un `catch_unwind`.
+
+## 8. Les deux apps (`mobile/apps/`)
+
+Mêmes écrans, chacun dans les conventions de sa plateforme :
+
+1. **Connexion** : « Se connecter avec Telegram », puis consentement, puis retour dans l'app.
+2. **Liste** : recherche en tête (envoyée au serveur ; recherche lexicale, en français), tirer
+   pour rafraîchir, cache affiché d'abord, état vide, hors-ligne signalé.
+3. **Fiche** : nom, mémo, ingrédients. Choix de la vue d'unités (recette, grammes, français, US)
+   et mise à l'échelle (« x2 », « 4 oeufs », « d24 -> d28 »), **calculées dans le cœur, sur le
+   téléphone**, donc aussi hors ligne. Recettes liées. Écran gardé allumé en option.
+4. **Réglages** : langue des unités, vue par défaut, déconnexion.
+
+Côté natif, chaque écran ne fait que dessiner le `ViewModel`, envoyer des événements et exécuter
+les effets système. Pas de logique : pas de `if offline`, pas de conversion. S'y ajoutent :
+- l'accessibilité VoiceOver et TalkBack (libellés, tailles de texte dynamiques) ;
+- le thème sombre ;
+- le français et l'anglais ;
+- aucun SDK d'analyse tiers.
+
+## 9. Construction et CI
+
+- `boltffi pack apple` et `boltffi pack android` produisent l'XCFramework avec `Package.swift`,
+  et les `jniLibs` avec les bindings Kotlin. On les enveloppe dans `scripts/build-ios.sh` et
+  `scripts/build-android.sh` :
+  - cibles `aarch64-apple-ios` et `aarch64-apple-ios-sim` ;
+  - arm64-v8a et x86_64, alignés sur 16 Ko ;
+  - module Android Library `:core` consommé par `:app` ;
+  - paquet Swift local consommé par Xcode.
+- `scripts/generate-bindings.sh` lance BoltFFI puis le `codegen` de Crux. Les fichiers générés ne
+  sont pas commités. La CI vérifie que la CLI installée est bien la version fixée, comme le fait
+  le dépôt de Crux.
+- GitHub Actions, déclenchées seulement sur `mobile/**` :
+  - Linux : `cargo test` (le cœur se teste entièrement là), clippy, `wasm32`, build Android.
+  - macOS : build iOS. Les minutes macOS comptent ×10 dans le quota : seulement sur `main` et
+    sur les étiquettes de release.
+- La CI du serveur compile aussi `domain`.
+
+## 10. Distribution
+
+| | Android | iOS |
+|---|---|---|
+| Compte | Play Console, 25 $ une fois | Apple Developer, 99 $ par an |
+| Bêta | test interne (100 testeurs, sans revue) | TestFlight (testeurs internes sans revue) |
+| Public | test fermé : 12 testeurs pendant 14 jours si le compte est personnel et récent | revue de l'App Store |
+| À fournir | politique de confidentialité (servie par le bot, `/privacy`), formulaire sur la sécurité des données | politique de confidentialité, « privacy nutrition label », suppression du compte possible depuis l'app (règle Apple) |
+
+La règle d'Apple sur la suppression du compte impose `DELETE /v1/me`, ou au minimum un parcours
+dans l'app qui y mène. C'est le seul point hors lecture seule (décision 3).
+
+## 11. Risques
+
+- **Deux outils jeunes empilés.** Crux est en 0.x et migre souvent (capabilities → commands,
+  types par opération). BoltFFI a un an et seulement 2 crates publiées qui en dépendent. Parade :
+  versions exactes fixées, montée volontaire, essai M0 avec repli possible vers UniFFI.
+- **Le routage d'effets vers Rust est le chemin le moins rodé de Crux.** La doc prévient que
+  l'ordre des effets se débogue plus difficilement, et le ticket #623 est ouvert. C'est
+  l'essai M0 qui le valide.
+- **Une autre façon de penser** (événements et effets au lieu d'`async`) : plus explicite, mais
+  plus long à écrire au début.
+- **Le déménagement de `domain` touche le serveur en production** : PR mécanique, tous les tests
+  verts, release à part.
+- **La connexion Telegram** dans `ASWebAuthenticationSession` ou Custom Tabs doit être essayée
+  sur un vrai téléphone. Le réseau du Mac bloque Telegram : téléphone en 4G contre le staging.
+- **`/health/live` suit Telegram** : Fly peut couper `/v1` si Telegram tombe longtemps.
+- **Les deux stores** imposent une mise à jour au moins une fois par an. Une correction de
+  `domain` n'atteint l'app qu'à sa prochaine publication.
+
+## 12. Décisions pour le propriétaire
+
+Prise le 2026-12-15 : **Crux + BoltFFI**.
+
+Encore ouvertes :
+1. `domain` partagé entre le serveur et le mobile, en déplaçant le code actuel (recommandé).
+2. `mobile/` dans ce dépôt (recommandé) ou dans un dépôt séparé.
+3. Suppression du compte depuis l'app, exigée par Apple : `DELETE /v1/me` (recommandé) ou renvoi
+   vers le bot.
+4. Public : bêta (TestFlight + test interne) d'abord (recommandé), stores publics ensuite.
+5. Comptes Play Console et Apple : personnels ou d'organisation (l'organisation évite le test
+   fermé de 14 jours chez Google mais demande un numéro D-U-N-S).
+6. Durée de connexion : 30 jours comme les assistants, ou 90.
+
+## 13. Tâches (environ 7 à 8 semaines)
+
+| # | Tâche | Durée |
+|---|---|---|
+| M0 | **Essai Crux + BoltFFI**, voir le détail sous le tableau | 3 j |
+| M1 | Squelette `mobile/` (workspace, toolchain, scripts, CI Linux) | 2 j |
+| M2 | `domain` : déménagement mécanique depuis le serveur, le serveur en dépend, tests verts ; release serveur | 3 j |
+| M3 | `/v1` + OpenAPI + contrat commité + tests | 4 j |
+| M4 | OAuth : clients iOS et Android, ressource `/v1`, Universal Links et App Links, message du bot ; release serveur | 3 j |
+| M5 | Cœur `app` : événements, effets, modèles et vues des 4 écrans, tests complets sans réseau | 5 j |
+| M6 | `effects` (reqwest, rusqlite, retry, curseur) + `shared` (routeur, pont, codegen) | 4 j |
+| M7 | App Android : 4 écrans (rendu seulement), effets système, TalkBack | 4 j |
+| M8 | App iOS : 4 écrans (rendu seulement), effets système, VoiceOver | 4 j |
+| M9 | Design tokens, langues, thème sombre, des deux côtés | 2 j |
+| M10 | Essais sur de vrais téléphones contre le staging, revue de code indépendante | 2 j |
+| M11 | Stores : fiches, confidentialité, TestFlight et test interne | 2 j + délais de revue |
+
+**M0 en détail.** Dans `mobile/spike/`, à jeter ensuite :
+- un écran « liste de recettes » dont les effets `Http` (reqwest, contre un faux serveur local)
+  et `Cache` (rusqlite) passent par le routeur en Rust, et dont `Render` va au natif ;
+- le même écran en SwiftUI sur un simulateur iPhone et en Compose sur un émulateur Android ;
+- à mesurer : une panique provoquée, une réponse arrivée après avoir quitté l'écran, la taille
+  de l'APK et de l'app iOS, la quantité de Swift et de Kotlin écrite à la main, le confort de
+  débogage ;
+- en sortie : ADR 1 (Crux + BoltFFI, ou repli sur UniFFI seul), ADR 2 (DTO écrits à la main),
+  versions confirmées.
+
+Les releases serveur (M2, puis M3 et M4 ensemble) suivent l'habitude : je les déclenche, le
+propriétaire approuve.
+
+## 14. Exemple : la fiche d'une recette (esquisse, non compilée)
+
+```rust
+pub enum Event {
+    OpenRecipe(i64), SetUnits(UnitView), SetScale(String),          // du natif
+    CacheLoaded(Option<Recipe>),                                    // réponses aux effets
+    Fetched(crux_http::Result<crux_http::Response<Recipe>>),
+}
+
+#[effect(facet_typegen)]
+pub enum Effect { Render(RenderOperation), Http(HttpRequest), Cache(CacheOp) }
+
+fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
+    match event {
+        Event::OpenRecipe(id) => {                       // cache ET serveur, en parallèle
+            model.loading = true;
+            let cache = Command::request_from_shell(CacheOp::Get(id)).then_send(Event::CacheLoaded);
+            let fetch = Http::get(format!("{API}/v1/recipes/{id}"))
+                .expect_json().build().then_send(Event::Fetched);
+            render().and(cache).and(fetch)
+        }
+        Event::CacheLoaded(found) => { if model.recipe.is_none() { model.recipe = found; } render() }
+        Event::Fetched(Err(_)) => { model.loading = false; model.offline = true; render() }
+        Event::SetUnits(u) => { model.units = u; render() }          // calcul pur : aucun effet
+        // …
+    }
+}
+```
+
+Test : on envoie `OpenRecipe(42)`, on répond au `CacheOp::Get(42)` avec une tarte, au GET par
+« pas de réseau », et on vérifie que la vue montre la tarte avec le bandeau « Hors ligne ». Côté
+SwiftUI et Compose, l'écran lit `core.view` et appelle `core.update(.openRecipe(id))`, rien
+d'autre.
+
+## Annexe : options écartées
+
+- **UniFFI seul** (plan du 2026-12-14) : des services Rust `async` exposés à Swift et à Kotlin,
+  avec l'état des écrans dans deux ViewModels natifs. Plus direct et plus mûr, mais plus de code
+  en double et des tests qui demandent un faux serveur. **C'est le repli si M0 échoue.**
+- **A. Android seul, en Kotlin** : sans iPhone, et les règles métier écrites une seconde fois.
+- **B. Mini App Telegram** : la moins chère (environ 2 semaines), mais une WebView et pas de
+  hors-ligne.
+- **C. Site installable (PWA)** et **D. Rust tout-en-un (Dioxus, Leptos + Tauri)** : l'affichage
+  passe par une WebView, interdite par l'architecture cible.
