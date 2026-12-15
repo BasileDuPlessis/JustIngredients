@@ -131,5 +131,6 @@ Commité le 2026-12-15 (étape 0). Règles respectées : aucun `unwrap`, `src/` 
    Issue publiée le 2026-12-15 : redbadger/crux#730 (compte `BasileDuPlessis`, auteur
    `basile.duplessis@gmail.com`, validés par le propriétaire). PR (texte `drafts/pr.md`, à
    faire valider à nouveau) quand les mainteneurs auront accepté l'issue. Cas BoltFFI
-   `deployment_target` : texte d'issue à faire valider.
+   `deployment_target` : brouillon `drafts/boltffi-deployment-target.md` (code relu : `main` ne
+   transmet toujours pas la valeur à cargo, seule #192 en parle), à faire valider.
 3. Clore M0 : jeter ou archiver `mobile/spike/`, puis M1 (décisions §12 à demander avant).
