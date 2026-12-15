@@ -25,3 +25,35 @@ targets:
       properties:
         UILaunchScreen: {}
         CFBundleDisplayName: Spike
+  SpikeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SpikeUITests
+    dependencies:
+      - target: SpikeApp
+    settings:
+      SWIFT_VERSION: "5.0"
+      GENERATE_INFOPLIST_FILE: YES
+      CODE_SIGNING_ALLOWED: NO
+schemes:
+  SpikeApp:
+    build:
+      targets:
+        SpikeApp: all
+    test:
+      targets:
+        - name: SpikeUITests
+          skippedTests:
+            - SpikeUITests/test3UnguardedPanic()
+  # Crashes the app by design (unguarded panic): kept apart so the SpikeApp scheme stays green.
+  SpikeCrash:
+    build:
+      targets:
+        SpikeApp: all
+    test:
+      targets:
+        - name: SpikeUITests
+          selectedTests:
+            - SpikeUITests/test3UnguardedPanic()

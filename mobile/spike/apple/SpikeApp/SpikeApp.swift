@@ -38,7 +38,7 @@ struct RecipeListView: View {
             .toolbar {
                 Menu("Essais") {
                     Button("Ouvrir") { open(delay: 0) }
-                    Button("Ouvrir lent (3 s)") { open(delay: 3000) }
+                    Button("Ouvrir lent (8 s)") { open(delay: 8000) }
                     Button("Quitter l'écran") { core.send(.leave) }
                     Button("Panique gardée") { core.send(.panic) }
                     Button("Panique non gardée", role: .destructive) { core.panicUnguarded() }

@@ -9,3 +9,5 @@ Android/app/build/
 Android/shared/build/
 Android/local.properties
 .DS_Store
+shared/target/
+apple/SpikeApp/Info.plist

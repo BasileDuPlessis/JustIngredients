@@ -9,6 +9,8 @@ plugins {
 android {
     namespace = "com.justingredients.spike"
     compileSdk = 36
+    // Without it AGP cannot find llvm-strip and ships libshared.so with debug info (14 MB vs 5 MB).
+    ndkVersion = "27.3.13750724"
     defaultConfig {
         applicationId = "com.justingredients.spike"
         minSdk = 26

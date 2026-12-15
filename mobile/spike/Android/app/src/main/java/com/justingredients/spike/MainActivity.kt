@@ -42,7 +42,7 @@ fun RecipeListScreen(core: Core) {
                 TextButton(onClick = { menu = true }) { Text("Essais") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Ouvrir") }, onClick = { menu = false; open(0u) })
-                    DropdownMenuItem(text = { Text("Ouvrir lent (3 s)") }, onClick = { menu = false; open(3000u) })
+                    DropdownMenuItem(text = { Text("Ouvrir lent (8 s)") }, onClick = { menu = false; open(8000u) })
                     DropdownMenuItem(text = { Text("Quitter l'écran") }, onClick = { menu = false; core.send(Event.Leave) })
                     DropdownMenuItem(text = { Text("Panique gardée") }, onClick = { menu = false; core.send(Event.Panic) })
                     DropdownMenuItem(text = { Text("Panique non gardée") }, onClick = { menu = false; core.panicUnguarded() })

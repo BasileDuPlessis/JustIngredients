@@ -3,3 +3,8 @@
 rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
 [target.x86_64-linux-android]
 rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+
+# boltffi_cli 0.29.3 ignores `deployment_target` for cargo; without this aws-lc fails to link
+# for iOS (___chkstk_darwin). Only read by iOS targets, harmless elsewhere.
+[env]
+IPHONEOS_DEPLOYMENT_TARGET = "17.0"

@@ -6,6 +6,10 @@ version = "0.1.0"
 [targets.apple]
 output = "../apple/generated/Shared"
 include_macos = false
+# boltffi_cli 0.29.3 only writes this into Package.swift; cargo still links for iOS 10 and
+# aws-lc fails on ___chkstk_darwin. Workaround: `[env]` in ../.cargo/config.toml
+# (ADR 3 candidate, upstream not searched yet).
+deployment_target = "17.0"
 ios_architectures = ["arm64"]
 simulator_architectures = ["arm64"]
 
