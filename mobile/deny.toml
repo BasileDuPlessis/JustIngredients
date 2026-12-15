@@ -1,0 +1,15 @@
+# cargo-deny for the mobile workspace (same policy as ../deny.toml). Run by .github/workflows/mobile.yml.
+[graph]
+all-features = true
+
+[advisories]
+unmaintained = "workspace"
+ignore = [
+    { id = "RUSTSEC-2024-0370", reason = "unmaintained, not vulnerable; proc-macro-error, compile time only, via crux_macros 0.20" },
+    { id = "RUSTSEC-2025-0141", reason = "unmaintained, not vulnerable; bincode 1, the FFI format of crux_core 0.20" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

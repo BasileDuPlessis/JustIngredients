@@ -1,0 +1,22 @@
+[package]
+name = "app"
+version = "0.1.0"
+description = "The Crux core: events, effects, models and views of the screens. No I/O."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+facet_typegen = ["crux_core/facet_typegen"]
+
+[dependencies]
+crux_core.workspace = true
+facet.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+crux_core = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,39 @@
+# `boltffi pack apple|android` (scripts/build-ios.sh, scripts/build-android.sh). Output paths
+# are relative to this file; everything under apps/*/generated/ is git-ignored.
+[package]
+name = "shared"
+crate = "shared"
+version = "0.1.0"
+
+[targets.apple]
+output = "../../apps/ios/generated/Shared"
+include_macos = false
+# boltffi_cli 0.32.1 only writes this into Package.swift, not into cargo's environment: the
+# same value is in `[env]` of ../../.cargo/config.toml.
+deployment_target = "17.0"
+ios_architectures = ["arm64"]
+simulator_architectures = ["arm64"]
+
+[targets.apple.swift]
+module_name = "Shared"
+
+[targets.apple.spm]
+package_name = "Shared"
+layout = "ffi-only"
+
+[targets.android]
+output = "../../apps/android/generated"
+min_sdk = 26
+architectures = ["arm64", "x86_64"]
+
+[targets.android.kotlin]
+package = "com.justingredients.core"
+output = "../../apps/android/generated/kotlin"
+
+[targets.android.pack]
+output = "../../apps/android/generated/jniLibs"
+
+[targets.android.link]
+# The final relink by boltffi ignores cargo's rustflags: 16 KB pages for Google Play (boltffi#873).
+extra_args = ["-Wl,-z,max-page-size=16384"]
+export_c_symbols = false

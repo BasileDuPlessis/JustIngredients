@@ -1,6 +1,6 @@
 # Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
 
-Statut : M0 fait (ADR 1 à 3), M1 à faire.
+Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 à faire.
 - 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
   propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
@@ -278,6 +278,22 @@ Encore ouvertes (à demander avant M3, M4 et M11) :
 - BoltFFI (`deployment_target` non transmis à cargo) : brouillon
   `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
   l'instant (2026-12-15).
+
+**M1 en détail (fait le 2026-12-15).** Workspace `mobile/` à part (`mobile/README.md`) :
+`app` (un événement `Start`, l'effet `Render`, un test), `effects` (vide jusqu'à M6), `shared`
+(pont BoltFFI repris du spike : `catch_unwind`, journaux os_log et Logcat, `codegen`). Écarts au
+plan :
+- pas de `rust-toolchain.toml` propre : celui de la racine (1.99) sert aux deux workspaces, ce qui
+  garde `domain` identique pour le serveur et le mobile ;
+- `scripts/check-boltffi.sh` (CLI = crate), et `build-android.sh` vérifie l'alignement sur 16 Ko
+  de chaque `.so` (le défaut bloquant de M0) ;
+- paquet Kotlin et sous-système os_log : `com.justingredients.core`. L'identifiant des apps
+  (bundle id, applicationId) reste à choisir à M7 et M8 ;
+- `mobile/deny.toml` : mêmes règles que le serveur ; bincode 1 et proc-macro-error ignorés
+  (non maintenus, sans faille, tirés par crux_core 0.20) ;
+- la CI du serveur tourne toujours sur tout commit, `mobile/**` compris : le déploiement en
+  production exige un « Build and Test » vert sur le commit de tête de `main`. Un filtre de
+  chemins demande d'abord de changer cette règle.
 
 **M0 en détail (fait, tag `spike-m0`).** Dans `mobile/spike/`, jeté ensuite :
 - un écran « liste de recettes » dont les effets `Http` (reqwest, contre un faux serveur local)

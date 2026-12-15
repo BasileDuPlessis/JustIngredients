@@ -1,0 +1,47 @@
+# The mobile core (specs/tasks/mobile-app.md §6). Its own workspace, apart from the server's;
+# the toolchain is the repository's (../rust-toolchain.toml), so `domain` (M2) builds the same
+# for both.
+[workspace]
+resolver = "3"
+members = ["crates/app", "crates/effects", "crates/shared"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+# Exact versions: Crux and BoltFFI are 0.x (plan §4). Bump on purpose, after a trial.
+# The boltffi CLI must match `boltffi` (scripts/check-boltffi.sh).
+[workspace.dependencies]
+app = { path = "crates/app" }
+effects = { path = "crates/effects" }
+boltffi = "=0.32.1"
+crux_core = "=0.20.0"
+crux_http = "=0.20.0"
+facet = "=0.46.5"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "=2.0.20"
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["registry", "std"] }
+tracing-oslog = "=0.3.0"
+paranoid-android = "=0.2.2"
+# Rust-side effect executors (M6)
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "http2"] }
+tokio = { version = "=1.54.1", features = ["rt", "sync", "time"] }
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+# Fires on every `#[derive(Facet, Deserialize)]`: the unsafe methods are facet's generated code
+unsafe_derive_deserialize = "allow"
+
+[profile.release]
+panic = "unwind"   # panics are caught before they cross the FFI (crates/shared/src/ffi.rs)
+lto = true
+codegen-units = 1
+opt-level = "z"
+strip = "symbols"

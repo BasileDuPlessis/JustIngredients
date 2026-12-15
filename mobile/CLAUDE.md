@@ -1,5 +1,7 @@
 # mobile/
 
+Layout and commands: `README.md`.
+
 Dependencies (Crux, BoltFFI, Facet…): fix upstream, without blocking the product. Full process: `docs/adr/0003-contributions-upstream.md`.
 - Search the dependency's issues/PRs before reading its source; cap the analysis at ~½ day.
 - Minimal local workaround, with a comment linking the issue or PR.

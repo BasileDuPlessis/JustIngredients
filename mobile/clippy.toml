@@ -1,0 +1,2 @@
+# Product names written in prose, not code ("..": keep clippy's defaults)
+doc-valid-idents = ["BoltFFI", "SwiftUI", "JustIngredients", "TalkBack", "VoiceOver", ".."]

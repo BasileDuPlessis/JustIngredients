@@ -1,0 +1,119 @@
+name: Mobile
+
+# The mobile core (specs/tasks/mobile-app.md §9). Linux only: the core is fully tested here,
+# and macOS minutes count x10. The iOS build (macOS, main and release tags only) comes with M8.
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'mobile/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/mobile.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'mobile/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/mobile.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  core:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@1.99
+      with:
+        components: clippy, rustfmt
+        targets: wasm32-unknown-unknown
+
+    - name: Cache dependencies
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: mobile
+
+    - name: Check formatting
+      run: cargo fmt --all -- --check
+
+    - name: Run clippy
+      run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+    - name: Check for unwrap violations
+      working-directory: .
+      run: ./scripts/check-unwraps.sh
+
+    - name: Run tests
+      run: cargo test --workspace --all-targets
+
+    # The core has no I/O: it must keep building for wasm32 (`domain` joins this check at M2)
+    - name: Check the core for wasm32
+      run: cargo check -p app --target wasm32-unknown-unknown
+
+    - name: Generate the Swift and Kotlin types
+      run: |
+        cargo run --quiet -p shared --bin codegen --features codegen -- -l swift -o apps/ios/generated
+        cargo run --quiet -p shared --bin codegen --features codegen -- -l kotlin -o apps/android/generated
+
+  security:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Check advisories and sources
+      uses: EmbarkStudios/cargo-deny-action@v2
+      with:
+        manifest-path: mobile/Cargo.toml
+        command: check advisories sources
+
+  android:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      # r27d, as on the Mac (mobile/scripts/env.sh)
+      NDK_VERSION: 27.3.13750724
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@1.99
+      with:
+        targets: aarch64-linux-android, x86_64-linux-android
+
+    # Also keeps ~/.cargo/bin, hence the boltffi CLI, between runs
+    - name: Cache dependencies
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: mobile
+        key: android
+
+    - name: Install the NDK
+      run: |
+        sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+        yes | "$sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+    - name: Install the pinned boltffi CLI
+      run: |
+        if ! ./scripts/check-boltffi.sh; then
+          version=$(sed -n 's/^boltffi = "=\([0-9.]*\)".*/\1/p' Cargo.toml)
+          cargo install boltffi_cli --version "$version" --locked --force
+          ./scripts/check-boltffi.sh
+        fi
+
+    # .so per ABI + Kotlin bindings and types; fails unless every .so has 16 KB pages
+    - name: Build the Android libraries
+      run: ./scripts/build-android.sh
