@@ -60,7 +60,11 @@ jobs:
 
     # The core has no I/O: it must keep building for wasm32 (`domain` joins this check at M2)
     - name: Check the core for wasm32
-      run: cargo check -p app --target wasm32-unknown-unknown
+      # Added here: the target from the setup step lands outside the toolchain that
+      # ../rust-toolchain.toml selects (the Android script does the same)
+      run: |
+        rustup target add wasm32-unknown-unknown
+        cargo check -p app --target wasm32-unknown-unknown
 
     - name: Generate the Swift and Kotlin types
       run: |
