@@ -1,0 +1,29 @@
+[package]
+name = "shared"
+crate = "shared"
+version = "0.1.0"
+
+[targets.apple]
+output = "../apple/generated/Shared"
+include_macos = false
+ios_architectures = ["arm64"]
+simulator_architectures = ["arm64"]
+
+[targets.apple.swift]
+module_name = "Shared"
+
+[targets.apple.spm]
+package_name = "Shared"
+layout = "ffi-only"
+
+[targets.android]
+output = "../Android/generated"
+min_sdk = 26
+architectures = ["arm64", "x86_64"]
+
+[targets.android.kotlin]
+package = "com.justingredients.spike"
+output = "../Android/generated/kotlin"
+
+[targets.android.pack]
+output = "../Android/generated/jniLibs"

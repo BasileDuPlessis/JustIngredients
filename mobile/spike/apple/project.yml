@@ -1,0 +1,27 @@
+name: SpikeApp
+packages:
+  Shared:
+    path: ./generated/Shared
+  App:
+    path: ./generated/App
+options:
+  bundleIdPrefix: com.justingredients.spike
+targets:
+  SpikeApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SpikeApp
+    dependencies:
+      - package: Shared
+      - package: App
+    settings:
+      SWIFT_VERSION: "5.0"
+      GENERATE_INFOPLIST_FILE: YES
+      CODE_SIGNING_ALLOWED: NO
+    info:
+      path: SpikeApp/Info.plist
+      properties:
+        UILaunchScreen: {}
+        CFBundleDisplayName: Spike
