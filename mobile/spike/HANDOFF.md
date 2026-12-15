@@ -127,6 +127,7 @@ Commité le 2026-12-15 (étape 0). Règles respectées : aucun `unwrap`, `src/` 
    `drafts/pr.md`. Pas de CLA ni de DCO ; Crux veut une issue acceptée avant la PR ; pas d'entrée
    de changelog (faite à la release). Avant la PR : vérifier que les 9 tests typegen TS et 2
    doctests de `crux_core` échouent aussi sur master (environnement, `tsc` ?).
+   Branches poussées sur le fork `BasileDuPlessis/crux` (2026-12-15).
    Issue publiée le 2026-12-15 : redbadger/crux#730 (compte `BasileDuPlessis`, auteur
    `basile.duplessis@gmail.com`, validés par le propriétaire). PR (texte `drafts/pr.md`, à
    faire valider à nouveau) quand les mainteneurs auront accepté l'issue. Cas BoltFFI
