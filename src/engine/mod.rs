@@ -7,7 +7,8 @@ pub mod events;
 pub mod oauth;
 pub mod photos;
 pub mod recipes;
-pub mod scaling;
+/// Scaling, in the `domain` crate (shared with the mobile app).
+pub use domain::scaling;
 pub mod tokens;
 pub mod writes;
 

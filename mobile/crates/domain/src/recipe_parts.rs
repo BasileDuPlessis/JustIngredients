@@ -31,7 +31,7 @@ struct Group<'a> {
 /// What a heading is grouped by: its cleaned title, case and accents folded ("Pour la sauce",
 /// "Pour la sauce :" and "POUR LA SAUCE" are one part); `None` for a blank one.
 fn heading_key(heading: &str) -> Option<String> {
-    let key = crate::search::fold(&section_title(heading))
+    let key = crate::text::fold(&section_title(heading))
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");

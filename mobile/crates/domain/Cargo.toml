@@ -1,0 +1,22 @@
+[package]
+name = "domain"
+version = "0.1.0"
+description = "The business rules shared by the server and the mobile core: units, conversion, unit views, scaling, recipe parts, typed lines. Pure, no I/O; builds for wasm32."
+# Explicit fields, no `workspace = true`: the server (../../../Cargo.toml) depends on this crate
+# by path and its Docker build copies only this directory. Keep them equal to the server's.
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[dependencies]
+regex = "1.12"
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"
+
+# The server's lints (../../../Cargo.toml), not the mobile workspace's pedantic set: the code
+# moved from the server as it was (M2, plan §13). The no-panic rules are in lib.rs.
+[lints.clippy]
+ref_option = "warn"
+unused_async = "warn"
+redundant_clone = "warn"

@@ -19,7 +19,6 @@
 
 pub mod bot;
 pub mod config;
-pub mod conversion;
 pub mod db;
 pub mod db_connection;
 pub mod deduplication;
@@ -32,15 +31,15 @@ pub mod extraction;
 pub mod ingredient_editing;
 pub mod localization;
 pub mod observability;
-pub mod recipe_parts;
 pub mod retry;
 pub mod search;
 pub mod secret;
 pub mod telegram_connection;
-pub mod text_processing;
-pub mod unit_view;
-pub mod units;
 pub mod validation;
+
+// The business rules, in the `domain` crate (mobile/crates/domain), shared with the mobile app.
+// Re-exported under their old paths: `crate::units`, `just_ingredients::conversion`...
+pub use domain::{conversion, recipe_parts, text_processing, unit_view, units};
 
 // Re-export types for easier access
 pub use config::AppConfig;

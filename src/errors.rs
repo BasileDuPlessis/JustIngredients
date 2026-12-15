@@ -24,65 +24,13 @@ pub enum AppError {
     Internal(String),
 }
 
-/// Why a typed recipe name, recipe note or ingredient line is refused (backlog IMP-017). Each reason has the
-/// message the user gets (`l10n_key`); callers match the reason, never a text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum ValidationError {
-    #[error("the recipe name is empty")]
-    EmptyName,
-    #[error("the recipe name is too long")]
-    NameTooLong,
-    #[error("the ingredient text is empty")]
-    EmptyLine,
-    #[error("the ingredient line is too long")]
-    LineTooLong,
-    #[error("the ingredient name is too long")]
-    IngredientNameTooLong,
-    #[error("the line has no ingredient name")]
-    NoIngredientName,
-    #[error("the quantity is not readable")]
-    InvalidQuantity,
-    #[error("the answer is not a quantity")]
-    InvalidQuantityAnswer,
-    #[error("several lines were typed")]
-    SeveralLines,
-    #[error("the recipe note is empty")]
-    EmptyNote,
-    #[error("the recipe note is too long")]
-    NoteTooLong,
-}
+/// Why a typed recipe name, recipe note or ingredient line is refused: in the `domain` crate,
+/// shared with the mobile app.
+pub use domain::validation::ValidationError;
 
-impl ValidationError {
-    /// Every reason, for the check that each message exists in both locales.
-    pub const ALL: [ValidationError; 11] = [
-        Self::EmptyName,
-        Self::NameTooLong,
-        Self::EmptyLine,
-        Self::LineTooLong,
-        Self::IngredientNameTooLong,
-        Self::NoIngredientName,
-        Self::InvalidQuantity,
-        Self::InvalidQuantityAnswer,
-        Self::SeveralLines,
-        Self::EmptyNote,
-        Self::NoteTooLong,
-    ];
-
-    /// The locale key of the message the user gets.
-    pub fn l10n_key(self) -> &'static str {
-        match self {
-            Self::EmptyName => "recipe-name-invalid",
-            Self::NameTooLong => "recipe-name-too-long",
-            Self::EmptyLine => "edit-empty",
-            Self::LineTooLong => "edit-too-long",
-            Self::IngredientNameTooLong => "edit-ingredient-name-too-long",
-            Self::NoIngredientName => "edit-no-ingredient-name",
-            Self::InvalidQuantity => "edit-invalid-quantity",
-            Self::InvalidQuantityAnswer => "edit-invalid-quantity-answer",
-            Self::SeveralLines => "edit-one-line",
-            Self::EmptyNote => "note-empty",
-            Self::NoteTooLong => "note-too-long",
-        }
+impl From<ValidationError> for AppError {
+    fn from(reason: ValidationError) -> Self {
+        AppError::Validation(reason)
     }
 }
 

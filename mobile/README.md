@@ -4,6 +4,7 @@ The iOS and Android app: a Rust core (Crux), bridged by BoltFFI to SwiftUI and J
 Plan: `../specs/tasks/mobile-app.md`. Decisions: `docs/adr/`. Rules for agents: `CLAUDE.md`.
 
 ```text
+crates/domain    business rules shared with the server (units, conversion, scaling…); pure, wasm32
 crates/app       the Crux core: events, effects, models, views; no I/O, builds for wasm32
 crates/effects   Rust executors: HTTP (reqwest), cache (rusqlite)            (M6)
 crates/shared    BoltFFI bridge, effect router, Swift/Kotlin type generator (codegen)

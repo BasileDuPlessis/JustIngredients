@@ -14,16 +14,19 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY Cargo.toml Cargo.lock ./
+# The business rules, a path dependency shared with the mobile app: only this crate of mobile/
+COPY mobile/crates/domain/Cargo.toml ./mobile/crates/domain/
 
 # Dependencies first, against placeholder sources: this layer is reused (CI layer cache) as long
-# as Cargo.toml and Cargo.lock do not change, so a code change only rebuilds the crate itself.
-RUN mkdir -p src \
+# as the manifests and Cargo.lock do not change, so a code change only rebuilds our crates.
+RUN mkdir -p src mobile/crates/domain/src \
     && echo 'fn main() {}' > src/main.rs \
-    && touch src/lib.rs \
+    && touch src/lib.rs mobile/crates/domain/src/lib.rs \
     && cargo build --release \
-    && rm -rf src
+    && rm -rf src mobile/crates/domain/src
 
 COPY src ./src
+COPY mobile/crates/domain/src ./mobile/crates/domain/src
 COPY build.rs ./
 # The schema migrations are embedded into the binary (sqlx::migrate!)
 COPY migrations ./migrations
@@ -34,7 +37,7 @@ COPY .sqlx ./.sqlx
 
 # COPY keeps the files' times, which can be older than the placeholder build: touch them so
 # cargo rebuilds the crate.
-RUN touch src/main.rs src/lib.rs \
+RUN touch src/main.rs src/lib.rs mobile/crates/domain/src/*.rs \
     && cargo build --release \
     && strip --strip-unneeded target/release/just-ingredients
 

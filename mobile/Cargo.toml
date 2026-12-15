@@ -3,7 +3,7 @@
 # for both.
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/effects", "crates/shared"]
+members = ["crates/app", "crates/domain", "crates/effects", "crates/shared"]
 
 [workspace.package]
 edition = "2024"
@@ -15,6 +15,7 @@ publish = false
 # The boltffi CLI must match `boltffi` (scripts/check-boltffi.sh).
 [workspace.dependencies]
 app = { path = "crates/app" }
+domain = { path = "crates/domain" }
 effects = { path = "crates/effects" }
 boltffi = "=0.32.1"
 crux_core = "=0.20.0"

@@ -7,6 +7,8 @@ rust-version = "1.99"
 license = "MIT"
 
 [dependencies]
+# The business rules, shared with the mobile core (specs/tasks/mobile-app.md §3.1)
+domain = { path = "mobile/crates/domain" }
 # rustls only (IMP-034): no OpenSSL in the binary nor in the image
 teloxide = { version = "0.17.0", default-features = false, features = ["ctrlc_handler", "rustls"] }
 serde = { version = "1.0", features = ["derive"] }

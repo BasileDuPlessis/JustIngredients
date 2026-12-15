@@ -303,6 +303,14 @@ fn every_key_in_the_locales_is_used_by_the_code() {
         std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")),
         &mut files,
     );
+    // The reasons a typed line is refused name their keys in the shared `domain` crate
+    rust_files(
+        std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/mobile/crates/domain/src"
+        )),
+        &mut files,
+    );
     let code: String = files
         .iter()
         .map(|file| std::fs::read_to_string(file).expect("read source file"))
@@ -320,7 +328,7 @@ fn every_key_in_the_locales_is_used_by_the_code() {
             .collect();
         assert!(
             unused.is_empty(),
-            "{language}: keys never named in src/: {unused:?}"
+            "{language}: keys never named in src/ nor in the domain crate: {unused:?}"
         );
     }
 }

@@ -109,16 +109,8 @@ fn round_to_stored_precision(quantity: f64) -> f64 {
     (quantity * 1000.0).round() / 1000.0
 }
 
-/// Formats a quantity as stored (`DECIMAL(10,3)`): at most 3 decimals, no trailing zeros.
-pub fn format_quantity(quantity: f64) -> String {
-    let rounded = format!("{quantity:.3}");
-    let trimmed = rounded.trim_end_matches('0').trim_end_matches('.');
-    if trimmed == "-0" {
-        "0".to_string()
-    } else {
-        trimmed.to_string()
-    }
-}
+/// Formats a quantity as stored: in the `domain` crate, shared with the mobile app.
+pub use domain::validation::format_quantity;
 
 /// Cuts `text` to at most `max` bytes without splitting a character.
 fn truncate_to_bytes(text: &str, max: usize) -> &str {

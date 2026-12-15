@@ -382,7 +382,7 @@ fn label(unit: CanonicalUnit, quantity: f64, labels: Labels) -> &'static str {
 
 /// "1.5" or "1,5", at most 3 decimals.
 fn decimal(value: f64, french: bool) -> String {
-    let text = crate::extraction::mapping::format_quantity(value);
+    let text = crate::validation::format_quantity(value);
     if french { text.replace('.', ",") } else { text }
 }
 
@@ -540,7 +540,7 @@ pub fn recipe_is_english<'a>(text: &str, names: impl IntoIterator<Item = &'a str
     let mut english = 0;
     let mut french = 0;
     let mut count = |text: &str| {
-        for word in crate::search::fold(text).split_whitespace() {
+        for word in crate::text::fold(text).split_whitespace() {
             english += usize::from(ENGLISH_WORDS.contains(&word));
             french += usize::from(FRENCH_WORDS.contains(&word));
         }

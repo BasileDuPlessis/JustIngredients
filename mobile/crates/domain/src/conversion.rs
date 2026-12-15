@@ -575,7 +575,7 @@ fn names() -> &'static [Name] {
         not_ingredients
             .chain(ingredients)
             .map(|(name, french, ingredient)| Name {
-                words: crate::search::query_words(name),
+                words: crate::text::query_words(name),
                 french,
                 ingredient,
             })
@@ -589,7 +589,7 @@ fn names() -> &'static [Name] {
 /// ("farine de riz" over "farine"); on a tie, the first word counts in French ("lait d'amande"
 /// is milk) and the last one in English ("almond milk" is milk).
 pub fn find_ingredient(name: &str) -> Option<&'static Ingredient> {
-    let words = crate::search::query_words(name);
+    let words = crate::text::query_words(name);
     names()
         .iter()
         .filter_map(|candidate| {

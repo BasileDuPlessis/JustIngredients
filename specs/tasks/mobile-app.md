@@ -1,11 +1,13 @@
 # Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
 
-Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 à faire.
+Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 fait dans le code (release serveur à faire), M3 à faire.
 - 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
   propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
 - 2026-12-15 : M0 clos. Le code de l'essai est retiré du dépôt et reste lisible au tag git
   `spike-m0` ; les mesures sont dans `mobile/docs/m0-mesures.md`. Décisions 1 et 2 du §12 prises.
+- 2026-12-15 : M2, `domain` déménagé dans `mobile/crates/domain`, le serveur en dépend (détail
+  sous le tableau du §13).
 
 UniFFI seul reste la solution de repli si l'essai M0 échoue (annexe). Ce plan remplace l'étude
 `android-app.md`.
@@ -278,6 +280,25 @@ Encore ouvertes (à demander avant M3, M4 et M11) :
 - BoltFFI (`deployment_target` non transmis à cargo) : brouillon
   `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
   l'instant (2026-12-15).
+
+**M2 en détail (code fait le 2026-12-15).** `mobile/crates/domain`, sans changement de
+comportement :
+- déplacés tels quels : `units`, `conversion`, `unit_view`, `recipe_parts`, `text_processing`
+  (`MeasurementMatch`), `engine/scaling.rs` (devenu `domain::scaling`) et `validation` ;
+- en plus du §3.1, car ces fichiers les appellent : `ValidationError` (avec `l10n_key`),
+  `format_quantity` (venu d'`extraction::mapping`) et, dans un nouveau module `text`,
+  `fold`, `singular`, `query_words` et `compare_names` (venus de `search`, qui garde la recherche
+  et `SearchableRecipe`, liés à chrono) ;
+- les fonctions de `domain::validation` refusent avec `ValidationError` ; `src/validation.rs`
+  garde les mêmes signatures (`AppError`) en appelant `domain`, et `From<ValidationError> for
+  AppError` est ajouté ;
+- le serveur réexporte les modules sous leurs anciens chemins (`pub use domain::units` dans
+  `lib.rs`, `pub use domain::scaling` dans `engine`) : aucun appel du serveur ne change ;
+- `domain/Cargo.toml` sans `workspace = true` (le Dockerfile ne copie que ce dossier de
+  `mobile/`) et avec les lints du serveur, pas le jeu `pedantic` du workspace mobile ;
+- le Dockerfile copie `mobile/crates/domain` ; la CI mobile vérifie `domain` en wasm32 ; le test
+  des clés de langue lit aussi `mobile/crates/domain/src`.
+- Reste : la release serveur (le propriétaire approuve).
 
 **M1 en détail (fait le 2026-12-15).** Workspace `mobile/` à part (`mobile/README.md`) :
 `app` (un événement `Start`, l'effet `Render`, un test), `effects` (vide jusqu'à M6), `shared`

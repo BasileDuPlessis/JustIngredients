@@ -377,7 +377,7 @@ fn exact_area(text: &str, round_hint: bool) -> Option<(u32, bool)> {
 
 /// A folded name without plurals, for "oeufs" against "œuf".
 fn key(name: &str) -> Vec<String> {
-    crate::search::fold(name)
+    crate::text::fold(name)
         .split_whitespace()
         .filter(|word| {
             !matches!(
@@ -385,7 +385,7 @@ fn key(name: &str) -> Vec<String> {
                 "de" | "d" | "du" | "des" | "la" | "le" | "les" | "of" | "the"
             )
         })
-        .map(crate::search::singular)
+        .map(crate::text::singular)
         .collect()
 }
 
