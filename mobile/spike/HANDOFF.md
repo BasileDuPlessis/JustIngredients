@@ -105,8 +105,22 @@ rotation, arrière-plan, mort du processus.
 
 Commité le 2026-12-15 (étape 0). Règles respectées : aucun `unwrap`, `src/` intact, code généré non modifié.
 
+## Fait le 2026-12-15 (soir)
+- boltffi passé à **0.32.1** (avec crux 0.20) : pages de 16 Ko corrigées par
+  `[targets.android.link] extra_args` (boltffi#873), vérifié dans l'APK ; `deployment_target`
+  toujours ignoré pour cargo (`[env]` gardé). Changements : `boltffi::scaffolding!()` dans
+  `lib.rs`, `#[boltffi::export]` sur `struct CoreFfi`. CLI 0.32.1 dans `/tmp/boltffi-0.32/bin`
+  (hors dépôt, à réinstaller : `cargo install boltffi_cli --version =0.32.1 --locked`).
+  Tests verts : `cargo test`, `xcodebuild test -scheme SpikeApp`, essai Android à l'émulateur.
+- ADR 1 et ADR 2 écrits (`mobile/docs/adr/`, acceptés le 2026-12-15), §4 et §6 du plan à jour.
+- Recherche amont (ADR 3) : 16 Ko → déjà corrigé (#873) ; `deployment_target` → aucune issue
+  (#192 parle de macOS) ; `Http::get` `unwrap` → encore sur master, aucune issue, et
+  `HttpError::Url` existe déjà ; Core empoisonné → documenté, pas de contribution.
+  Crux demande une issue ou une discussion avant toute PR (`CONTRIBUTING.md`).
+
 ## Étapes suivantes
-1. ADR 1 (Crux + BoltFFI ou UniFFI) et ADR 2 (DTO écrits à la main) dans
-   `mobile/docs/adr/`, à partir de `MEASURES.md` ; §4 du plan avec les versions confirmées.
-2. ADR 3 : chercher dans les issues BoltFFI les cas `deployment_target` et pages de 16 Ko, et dans celles de Crux
-   le Core empoisonné après une panique ; textes à faire valider avant toute publication.
+1. ADR 1 et 2 acceptés le 2026-12-15.
+2. ADR 3, cas `crux_http` : reproduction, test, correction sans changer l'API (le builder garde
+   l'erreur), validation ; textes d'issue et de PR à faire valider. Cas BoltFFI
+   `deployment_target` : texte d'issue à faire valider.
+3. Clore M0 : jeter ou archiver `mobile/spike/`, puis M1 (décisions §12 à demander avant).

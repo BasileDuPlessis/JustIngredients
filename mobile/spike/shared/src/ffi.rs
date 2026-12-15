@@ -47,6 +47,7 @@ impl Routes<RecipeApp> for EffectRoutes {
     }
 }
 
+#[boltffi::export]
 pub struct CoreFfi {
     router: Arc<EffectRouter<RecipeApp, EffectRoutes>>,
 }

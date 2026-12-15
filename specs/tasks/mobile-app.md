@@ -95,19 +95,20 @@ après un essai. On fixe les versions exactes (`=x.y.z`), car Crux et BoltFFI so
 
 | Crate / outil | Version | Remarque |
 |---|---|---|
-| crux_core, crux_http | 0.20.0 (2026-08-07) | le dépôt contient déjà un guide « Upgrading from 0.20 to 0.21 » : à vérifier à M0 si 0.21 est sortie |
+| crux_core, crux_http | =0.20.0 (2026-08-07) | confirmé à M0 ; 0.21 pas sortie au 2026-12-15 (montée volontaire, guide « Upgrading from 0.20 to 0.21 ») |
 | crux_kv | 0.14.0 | seulement si un effet clé-valeur sert ; le cache passe par rusqlite |
-| boltffi + boltffi_cli | =0.32.1 | la version fixée par les exemples de Crux ; créé fin 2025, très actif |
-| facet | celle demandée par crux_core | génération des types Swift et Kotlin (`#[effect(facet_typegen)]`) |
+| boltffi + boltffi_cli | =0.32.1 | confirmé à M0 avec crux 0.20 (boltffi ne dépend pas de facet) ; 0.29.3 perdait les pages de 16 Ko (ADR 1) |
+| facet | =0.46.5 | celle demandée par crux_core 0.20 |
 | tokio | 1.54 | pour les exécutants Rust (reqwest) |
 | reqwest | 0.13 | `rustls` seulement, comme le serveur (encore en 0.12) |
 | rustls-platform-verifier | 0.7 | certificats du système (Android demande une initialisation côté Kotlin) |
 | rusqlite | 0.43 (`bundled`) | 0.44 sortie le 2026-12-10, trop récente |
 | serde / serde_json, thiserror, tracing | 1.0, 2.0, 0.1 | `tracing` sort vers os_log et Logcat |
-| cargo-ndk | 4.1 | NDK r27 ou plus, pages de 16 Ko (`-z max-page-size=16384`), exigées par Google Play |
+| cargo-ndk | 4.1 | NDK r27 ; pages de 16 Ko exigées par Google Play : rustflags pour cargo **et** `[targets.android.link] extra_args` pour le `.so` relié par boltffi (ADR 1) |
 
 Plateformes : iOS 17 minimum, Xcode à jour sur le Mac ; Android minSdk 26, targetSdk au niveau
-exigé par Google Play, Compose par son BOM. À confirmer à M0.
+exigé par Google Play, Compose par son BOM. Confirmé à M0 (Xcode 27.3, SDK 36, AGP 8.13).
+Décisions de M0 : `mobile/docs/adr/0001-crux-boltffi.md` et `0002-dto-ecrits-a-la-main.md`.
 
 Docs à lire avant M0, dans le dépôt `redbadger/crux` :
 - `docs/src/part-2/shell.md` (BoltFFI) ;
@@ -141,12 +142,13 @@ vers Rust, c'est-à-dire notre cas.
 | Crate | Contenu | Dépend de |
 |---|---|---|
 | `domain` | `Recipe`, `Ingredient`, `Measure`, `UnitView`, `ScaleFactor`, conversion, échelle, découpage en parties, erreurs métier ; pur, compile en `wasm32` ; partagé avec le serveur | serde, thiserror, regex |
-| `app` | le cœur Crux : `Event`, `Effect` (`Render`, `Http`, `Cache`, `SecureStore`, `Browser`, `KeepAwake`), `Model`, `ViewModel` par écran, `update`, `view` ; aucune entrée-sortie ; testé sans réseau | domain, crux_core, crux_http |
-| `effects` | les exécutants Rust branchés sur le routeur : `Http` (reqwest, jeton porteur, renouvellement sur 401, timeout 10 s, 2 nouvelles tentatives avec attente aléatoire sur 429/503 et erreurs réseau), `Cache` (rusqlite, migrations numérotées) ; DTO serde vérifiés contre `openapi.yaml` | app, reqwest, tokio, rusqlite |
+| `app` | le cœur Crux : DTO de `/v1` (ADR 2), `Event`, `Effect` (`Render`, `Http`, `Cache`, `SecureStore`, `Browser`, `KeepAwake`), `Model`, `ViewModel` par écran, `update`, `view` ; aucune entrée-sortie ; testé sans réseau | domain, crux_core, crux_http |
+| `effects` | les exécutants Rust branchés sur le routeur : `Http` (reqwest, jeton porteur, renouvellement sur 401, timeout 10 s, 2 nouvelles tentatives avec attente aléatoire sur 429/503 et erreurs réseau), `Cache` (rusqlite, migrations numérotées) | app, reqwest, tokio, rusqlite |
 | `shared` | le pont exporté par BoltFFI, le routeur d'effets, la génération des types Swift et Kotlin (`codegen`) | app, effects, boltffi |
 
 Les DTO sont écrits à la main (quatre routes) et un test de contrat les confronte aux exemples
-d'`openapi.yaml`. Les autres choix structurants passent en ADR dans `mobile/docs/adr/`.
+d'`openapi.yaml` (ADR 2). Ils vivent dans `app`, pas dans `effects` : avec crux_http, le JSON est
+décodé dans le cœur. Les autres choix structurants passent en ADR dans `mobile/docs/adr/`.
 
 ## 7. Frontière FFI
 

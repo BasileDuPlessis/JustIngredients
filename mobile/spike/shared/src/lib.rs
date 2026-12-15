@@ -15,3 +15,6 @@ pub use cache::{CacheOp, CacheOutput};
 
 #[cfg(feature = "ffi")]
 pub use ffi::{CoreFfi, CruxShell};
+
+#[cfg(feature = "ffi")]
+boltffi::scaffolding!();

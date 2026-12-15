@@ -6,9 +6,9 @@ version = "0.1.0"
 [targets.apple]
 output = "../apple/generated/Shared"
 include_macos = false
-# boltffi_cli 0.29.3 only writes this into Package.swift; cargo still links for iOS 10 and
+# boltffi_cli 0.29.3 and 0.32.1 only write this into Package.swift; cargo still links for iOS 10 and
 # aws-lc fails on ___chkstk_darwin. Workaround: `[env]` in ../.cargo/config.toml
-# (ADR 3 candidate, upstream not searched yet).
+# (ADR 3 candidate: no issue found upstream on 2026-12-15; #192 is about macOS targets).
 deployment_target = "17.0"
 ios_architectures = ["arm64"]
 simulator_architectures = ["arm64"]
@@ -31,3 +31,8 @@ output = "../Android/generated/kotlin"
 
 [targets.android.pack]
 output = "../Android/generated/jniLibs"
+
+[targets.android.link]
+# Final relink by boltffi ignores cargo rustflags: 16 KB pages for Google Play (boltffi#873).
+extra_args = ["-Wl,-z,max-page-size=16384"]
+export_c_symbols = false
