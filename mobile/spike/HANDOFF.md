@@ -109,8 +109,8 @@ Commité le 2026-12-15 (étape 0). Règles respectées : aucun `unwrap`, `src/` 
 - boltffi passé à **0.32.1** (avec crux 0.20) : pages de 16 Ko corrigées par
   `[targets.android.link] extra_args` (boltffi#873), vérifié dans l'APK ; `deployment_target`
   toujours ignoré pour cargo (`[env]` gardé). Changements : `boltffi::scaffolding!()` dans
-  `lib.rs`, `#[boltffi::export]` sur `struct CoreFfi`. CLI 0.32.1 dans `/tmp/boltffi-0.32/bin`
-  (hors dépôt, à réinstaller : `cargo install boltffi_cli --version =0.32.1 --locked`).
+  `lib.rs`, `#[boltffi::export]` sur `struct CoreFfi`. CLI 0.32.1 installé dans `~/.cargo/bin`
+  (remplace 0.29.3).
   Tests verts : `cargo test`, `xcodebuild test -scheme SpikeApp`, essai Android à l'émulateur.
 - ADR 1 et ADR 2 écrits (`mobile/docs/adr/`, acceptés le 2026-12-15), §4 et §6 du plan à jour.
 - Recherche amont (ADR 3) : 16 Ko → déjà corrigé (#873) ; `deployment_target` → aucune issue
@@ -120,8 +120,8 @@ Commité le 2026-12-15 (étape 0). Règles respectées : aucun `unwrap`, `src/` 
 
 ## Étapes suivantes
 1. ADR 1 et 2 acceptés le 2026-12-15.
-2. ADR 3, cas `crux_http` : **prêt en local** (2026-12-15), dans `/tmp/upstream/` (volatile,
-   hors dépôt) : branche `fix/http-no-panic-on-bad-url` du clone `crux` (3 fichiers, 4 tests,
+2. ADR 3, cas `crux_http` : **prêt en local** (2026-12-15), dans `~/Documents/upstream/` (hors
+   dépôt, déplacé depuis `/tmp` le 2026-12-15) : branche `fix/http-no-panic-on-bad-url` du clone `crux` (3 fichiers, 4 tests,
    fmt + clippy CI + tests `crux_http` verts), portage 0.20 dans `crux-0.20` (le spike passe avec
    `[patch.crates-io]` sur `crux_core` **et** `crux_http`), brouillons `drafts/issue.md` et
    `drafts/pr.md`. Pas de CLA ni de DCO ; Crux veut une issue acceptée avant la PR ; pas d'entrée
