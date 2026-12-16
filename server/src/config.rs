@@ -292,10 +292,17 @@ impl AppLinksConfig {
         }
         let android_package = package.map(|package| package.trim().to_string());
         if let Some(package) = &android_package {
+            // Android's rule: two segments at least, each a letter then letters, digits or `_`
             let well_formed = package.contains('.')
-                && package
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_');
+                && package.split('.').all(|segment| {
+                    segment
+                        .bytes()
+                        .next()
+                        .is_some_and(|b| b.is_ascii_alphabetic())
+                        && segment
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                });
             if !well_formed {
                 return Err(refused("APP_ANDROID_PACKAGE", package));
             }
@@ -639,6 +646,9 @@ mod tests {
             (None, None, Some(cert.as_str())),
             (None, Some("com x"), Some(cert.as_str())),
             (None, Some("com.x"), Some("AB:CD")),
+            (None, Some("com..x"), Some(cert.as_str())),
+            (None, Some("1com.x"), Some(cert.as_str())),
+            (None, Some("com._x"), Some(cert.as_str())),
         ] {
             assert!(
                 AppLinksConfig::from_values(

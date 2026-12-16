@@ -100,6 +100,7 @@ they can be pulled into 1-hour micro-tasks without another review.
 | IMP-064 | Assistant renames and memo changes cannot be undone | P3 | M | Engine / MCP | Open |
 | IMP-065 | Adapter boundaries not tested (bot ↔ doors); `ui_builder.rs` keeps growing | P3 | M | Architecture | Open |
 | IMP-066 | No secret revoke-and-replace runbook; staging DB token expires after a year | P3 | S | Ops | Open |
+| IMP-067 | An app's OAuth grant is recorded with event origin `mcp`; the bot names any `https://*/app/ios.json` grant "App iPhone" | P3 | S | Engine | Open |
 
 ## Verification of Earlier Findings
 | # | Earlier finding | Result | Item |
@@ -360,3 +361,13 @@ that re-read the cited code and tried to refute each finding. 47 findings, 26 re
   rows are kept on purpose to update or remove old cards; about 50 bytes each).
 - Weaker coverage: the application-logic auditor found nothing that held; a deeper pass on
   `src/bot` and `src/engine` is still possible.
+
+
+### IMP-067: Apps' grants in events and the bot (M4 review, 2026-12-16)
+
+- `engine::oauth` records `AssistantConnected` with `Origin::Mcp` for every grant, the apps'
+  (`/v1`) included. The bot tells apps apart by client id, so nothing breaks today; history or
+  metrics by `origin` would count app sign-ins as MCP. Fix: an `Origin::Api` taken from the code's
+  resource, read by `Origin::parse` before the bot sees it.
+- `App::of_client_id` accepts any host. Only pinned clients get grants, so no wrong label can
+  happen; compare with the issuer if the bot ever gets the OAuth settings.

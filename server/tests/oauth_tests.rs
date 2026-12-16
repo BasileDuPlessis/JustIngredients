@@ -1108,3 +1108,46 @@ async fn the_iphone_app_signs_in_reads_and_deletes_the_account(pool: PgPool) -> 
     );
     Ok(())
 }
+
+/// Once the apps' identities are set, the link files are served over the well-known catch-all.
+#[tokio::test]
+async fn the_link_files_win_over_the_well_known_catch_all() -> Result<()> {
+    let settings = OAuthSettings::for_host(HOST);
+    let links = just_ingredients::config::AppLinksConfig {
+        apple_app_ids: vec!["ABCDE12345.com.justingredients.app".to_string()],
+        android_package: Some("com.justingredients.app".to_string()),
+        android_cert_sha256: vec![["AB"; 32].join(":")],
+    };
+    let address = listen(
+        metadata::router(Arc::new(settings.clone()))
+            .merge(just_ingredients::doors::oauth::app::router(settings, links)),
+    )
+    .await?;
+    let mut browser = Browser::new(address);
+    let apple = browser
+        .get("/.well-known/apple-app-site-association")
+        .await?;
+    assert_eq!(apple.status, 200, "{}", apple.body);
+    assert_eq!(apple.header("content-type"), Some("application/json"));
+    let apple: Value = serde_json::from_str(&apple.body)?;
+    assert_eq!(
+        apple["webcredentials"]["apps"],
+        json!(["ABCDE12345.com.justingredients.app"])
+    );
+    let android = browser.get("/.well-known/assetlinks.json").await?;
+    assert_eq!(android.status, 200, "{}", android.body);
+    let android: Value = serde_json::from_str(&android.body)?;
+    assert_eq!(
+        android[0]["target"]["package_name"],
+        "com.justingredients.app"
+    );
+    assert_eq!(
+        browser
+            .get("/.well-known/openid-configuration")
+            .await?
+            .status,
+        404,
+        "the catch-all still answers the rest"
+    );
+    Ok(())
+}
