@@ -1,6 +1,6 @@
 # Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
 
-Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 fait dans le code (release serveur à faire), M3 à faire.
+Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 en cours.
 - 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
   propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
@@ -130,6 +130,7 @@ vers Rust, c'est-à-dire notre cas.
   - `GET /v1/me` : langue et vue d'unités par défaut.
   - `GET /v1/recipes?cursor=&q=` : id, nom, mémo, `updated_at`.
   - `GET /v1/recipes/{id}?units=&lang=&scale=` : la fiche, comme `get_recipe`.
+  - `DELETE /v1/me` : supprime le compte et tout ce qui s'y rattache (décision 3, détail sous M3).
   - Erreurs en `application/problem+json`. « Pas à vous » répond 404, jamais 403. `ETag` et `304`.
 - **OpenAPI** : `utoipa`, fichier commité et vérifié en CI (section 3.2).
 - **OAuth** :
@@ -248,13 +249,14 @@ Prises le 2026-12-15 :
 - `domain` partagé entre le serveur et le mobile, en déplaçant le code actuel (M2).
 - `mobile/` dans ce dépôt.
 
-Encore ouvertes (à demander avant M3, M4 et M11) :
-3. Suppression du compte depuis l'app, exigée par Apple : `DELETE /v1/me` (recommandé) ou renvoi
-   vers le bot.
+Prises le 2026-12-16 :
+3. Suppression du compte depuis l'app, exigée par Apple : **`DELETE /v1/me`** (M3).
+6. Durée de connexion de l'app : **30 jours**, comme les assistants (M4).
+
+Encore ouvertes (à demander avant M11) :
 4. Public : bêta (TestFlight + test interne) d'abord (recommandé), stores publics ensuite.
 5. Comptes Play Console et Apple : personnels ou d'organisation (l'organisation évite le test
    fermé de 14 jours chez Google mais demande un numéro D-U-N-S).
-6. Durée de connexion : 30 jours comme les assistants, ou 90.
 
 ## 13. Tâches (environ 7 à 8 semaines)
 
@@ -275,13 +277,70 @@ Encore ouvertes (à demander avant M3, M4 et M11) :
 
 **Suivi amont (ADR 3).** Le travail est hors dépôt, dans `~/Documents/upstream/` :
 - `crux_http` (`Http::get` panique sur une URL invalide) : issue redbadger/crux#730, ouverte le
-  2026-12-15, en attente des mainteneurs. Correction sur la branche `fix/http-no-panic-on-bad-url`
-  du clone `crux` (portage 0.20 dans `crux-0.20`), poussée sur le fork `BasileDuPlessis/crux`.
-  Texte de la PR : `drafts/pr.md`, à faire valider de nouveau avant de l'ouvrir. Avant la PR,
-  vérifier que les 9 tests typegen TS et les 2 doctests de `crux_core` échouent aussi sur master.
+  2026-12-15. Le 2026-12-16, un contributeur extérieur (Beehtrix) ouvre la PR redbadger/crux#731,
+  de même forme que notre correction (branche `fix/http-no-panic-on-bad-url` du clone `crux`,
+  portage 0.20 dans `crux-0.20`, sur le fork `BasileDuPlessis/crux`) : **notre PR n'est pas
+  ouverte**. Commentaire posté sur #731 le 2026-12-16 (`drafts/pr-731-comment.md` : allows
+  `missing_panics_doc` restés, test sur le texte de l'erreur, ligne de CHANGELOG, question d'un
+  correctif 0.20.x). Pas encore de revue des mainteneurs. En attendant une release, le cœur vérifie
+  les URL avant `Http`.
 - BoltFFI (`deployment_target` non transmis à cargo) : brouillon
   `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
   l'instant (2026-12-15).
+
+**M3 en détail (plan du 2026-12-16).** Ce que la lecture du code change au plan :
+- **Aucune suppression de compte n'existe** : ni le bot ni le moteur ne suppriment un utilisateur
+  (`database-design.md` : « users are never deleted »), et `recipes.telegram_id` et
+  `ingredients.user_id` n'ont pas de `ON DELETE CASCADE`. `DELETE /v1/me` est donc neuf.
+- **`recipes` n'a pas d'`updated_at`** : migration 18.
+
+Le travail, dans l'ordre (un commit par point, tests verts à chaque fois) :
+1. **Migration 18 `recipes_updated_at`** : `recipes.updated_at TIMESTAMPTZ NOT NULL DEFAULT
+   now()`, rempli d'abord avec `created_at`. Il est tenu à jour par des triggers Postgres sur
+   `recipes` (UPDATE), `ingredients` (INSERT, UPDATE, DELETE) et `recipe_links`. Les triggers
+   couvrent toutes les écritures, même celles qui ne passent pas par `engine::writes`.
+   `schema.rs` est mis à jour.
+2. **Moteur** :
+   - `engine::account::delete(pool, owner)` supprime tout dans une transaction : ingrédients,
+     recettes (les liens partent en cascade), `chat_messages`, `dialogues`, `user_photo_days`,
+     `photo_imports`, `oauth_requests`, puis la ligne `users`. Les clés, les grants et les
+     événements partent en cascade.
+   - Si la personne écrit de nouveau au bot, elle revient comme un nouvel utilisateur.
+   - Le moteur donne aussi une liste paginée : le curseur suit l'ordre du bot
+     (`compare_names`, `created_at`, `id`). C'est un jeton opaque en base64url, jamais un
+     décalage. 100 recettes par page.
+3. **Porte `src/doors/api.rs`**, derrière son propre `Guard` (door `"v1"`, mêmes `Limits`, même
+   journal) :
+   - `GET /v1/me` → `{ lang, unit_view }`.
+   - `GET /v1/recipes?cursor=` → `{ recipes: [{ id, name, memo, updated_at }], next_cursor }`.
+     Avec `?q=`, ce sont les résultats de la recherche du bot, dans l'ordre du classement, sans
+     pagination.
+   - `GET /v1/recipes/{id}?units=&lang=&scale=` → le `RecipeView`. L'`ETag` est l'empreinte
+     SHA-256 du corps. `If-None-Match` donne un `304`.
+   - `DELETE /v1/me` → `204`. Il demande un nouveau scope, **`account:delete`**, que seuls les
+     clients mobiles recevront (M4). Ni une clé `/cle` ni un assistant MCP ne peuvent donc
+     supprimer un compte. En M3, seuls les tests l'appellent.
+   - Les erreurs sont en `application/problem+json`. « Pas à vous » répond 404.
+   - En M3, seules les clés personnelles sont acceptées. L'OAuth sur `/v1` arrive en M4 (une
+     ressource de plus).
+4. **OpenAPI** (`utoipa` 6.0.0, publiée le 2026-09-22, la dernière ; fonction `yaml`) :
+   - `contracts/openapi.yaml` est commité et servi à `/v1/openapi.json`.
+   - Le test `openapi_contract_is_current` compare le fichier au document produit ; avec
+     `UPDATE_CONTRACT=1`, il réécrit le fichier. La CI existante échoue donc s'ils diffèrent, sans
+     étape nouvelle.
+5. **Tests** (`tests/api_tests.rs`, sur la base jetable) :
+   - chaque route, une recette d'un autre utilisateur (404), sans jeton (401), avec le mauvais
+     scope (403 sur `DELETE`) ;
+   - la pagination sur plus d'une page ;
+   - l'`ETag` et le `304` ;
+   - après `DELETE /v1/me`, plus aucune ligne de l'utilisateur dans aucune table ;
+   - `updated_at` qui bouge quand on renomme une recette, change un ingrédient ou modifie un
+     lien.
+6. **Docs** : `database-design.md` (migration 18, suppression), `engine-api.md` §6, `mcp.md`
+   (le scope). La release attend M4 (« M3 et M4 ensemble »).
+
+Écarté : `GET /v1/convert` (`engine-api.md` §6), dont l'app n'a pas besoin, car la conversion se
+fait sur le téléphone avec `domain`.
 
 **M2 en détail (code fait le 2026-12-15).** Arborescence du dépôt, à l'image de la cible
 (une base commune, l'app Telegram sur Fly, deux apps mobiles) :

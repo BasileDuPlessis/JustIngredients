@@ -624,10 +624,16 @@ async fn test_migration_system(pool: PgPool) -> Result<()> {
 
 async fn test_migration_system_impl(pool: &PgPool) -> Result<()> {
     // Every migration applied and recorded by sqlx
-    assert_eq!(migrations::current_version(pool).await?, 17);
+    assert_eq!(migrations::current_version(pool).await?, 18);
     validate_database_schema(pool).await?;
 
     // Reverted with the down scripts, one version at a time, then all
+    migrations::undo_to(pool, 17).await?;
+    assert_eq!(migrations::current_version(pool).await?, 17);
+    assert!(
+        validate_database_schema(pool).await.is_err(),
+        "recipes.updated_at is required"
+    );
     migrations::undo_to(pool, 16).await?;
     assert_eq!(migrations::current_version(pool).await?, 16);
     assert!(
@@ -706,7 +712,7 @@ async fn test_migration_system_impl(pool: &PgPool) -> Result<()> {
 
     // And applied again from nothing
     init_database_schema(pool).await?;
-    assert_eq!(migrations::current_version(pool).await?, 17);
+    assert_eq!(migrations::current_version(pool).await?, 18);
     validate_database_schema(pool).await?;
 
     Ok(())
@@ -1717,7 +1723,7 @@ async fn test_legacy_migrations_are_adopted(pool: PgPool) -> Result<()> {
             .await?;
     assert_eq!(
         rows.iter().map(|(v, _)| *v).collect::<Vec<_>>(),
-        (1..=17).collect::<Vec<_>>()
+        (1..=18).collect::<Vec<_>>()
     );
     assert!(
         rows.iter()
@@ -1729,7 +1735,7 @@ async fn test_legacy_migrations_are_adopted(pool: PgPool) -> Result<()> {
         rows.iter()
             .filter(|(v, _)| *v >= 9)
             .all(|(_, time)| *time > 0),
-        "9 to 17 ran"
+        "9 to 18 ran"
     );
     validate_database_schema(&pool).await?;
     let legacy: i64 = sqlx::query_scalar("SELECT count(*) FROM schema_migrations")
@@ -1739,7 +1745,7 @@ async fn test_legacy_migrations_are_adopted(pool: PgPool) -> Result<()> {
 
     // A second start finds everything applied
     init_database_schema(&pool).await?;
-    assert_eq!(migrations::current_version(&pool).await?, 17);
+    assert_eq!(migrations::current_version(&pool).await?, 18);
     Ok(())
 }
 
@@ -1752,7 +1758,7 @@ async fn test_legacy_migrations_then_the_new_ones(pool: PgPool) -> Result<()> {
     make_legacy(&pool, 7).await?;
 
     init_database_schema(&pool).await?;
-    assert_eq!(migrations::current_version(&pool).await?, 17);
+    assert_eq!(migrations::current_version(&pool).await?, 18);
     validate_database_schema(&pool).await?;
     let run: i64 =
         sqlx::query_scalar("SELECT execution_time FROM _sqlx_migrations WHERE version = 8")
@@ -1780,7 +1786,7 @@ async fn test_a_database_ahead_of_the_binary_starts(pool: PgPool) -> Result<()> 
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
         .fetch_one(&pool)
         .await?;
-    assert_eq!(count, 18, "nothing applied or removed");
+    assert_eq!(count, 19, "nothing applied or removed");
     Ok(())
 }
 
@@ -1800,7 +1806,7 @@ async fn test_owner_key_migration_adds_missing_users(pool: PgPool) -> Result<()>
     get_or_create_user(&pool, 503, Some("fr")).await?;
 
     init_database_schema(&pool).await?;
-    assert_eq!(migrations::current_version(&pool).await?, 17);
+    assert_eq!(migrations::current_version(&pool).await?, 18);
     let owners: Vec<i64> = sqlx::query_scalar(
         "SELECT telegram_id FROM users WHERE telegram_id IN (501, 502, 503) ORDER BY telegram_id",
     )
@@ -1930,5 +1936,97 @@ async fn secret_messages_are_due_after_the_delay(pool: PgPool) -> Result<()> {
         Some("transient"),
         "other kinds are kept"
     );
+    Ok(())
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres: set DATABASE_URL and run with --include-ignored"]
+async fn test_recipe_updated_at_follows_every_change(pool: PgPool) -> Result<()> {
+    init_database_schema(&pool).await?;
+    let (cake, flour) = create_recipe_with_ingredient(&pool, 12345, "Cake").await?;
+    let (bread, _) = create_recipe_with_ingredient(&pool, 12345, "Bread").await?;
+
+    // Dates both recipes back, then tells whether a change moved `updated_at`
+    async fn moved(pool: &PgPool, recipe_id: i64) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT updated_at > TIMESTAMPTZ '2001-01-01' FROM recipes WHERE id = $1",
+        )
+        .bind(recipe_id)
+        .fetch_one(pool)
+        .await?)
+    }
+    async fn date_back(pool: &PgPool) -> Result<()> {
+        sqlx::query("UPDATE recipes SET updated_at = TIMESTAMPTZ '2000-01-01'")
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+
+    date_back(&pool).await?;
+    assert!(
+        !moved(&pool, cake).await?,
+        "an update that sets the date keeps it"
+    );
+
+    assert!(update_recipe_name(&pool, 12345, cake, "Chocolate cake").await?);
+    assert!(moved(&pool, cake).await?, "renamed");
+    assert!(!moved(&pool, bread).await?, "another recipe is not touched");
+
+    date_back(&pool).await?;
+    set_recipe_note(&pool, 12345, cake, Some("180 °C")).await?;
+    assert!(moved(&pool, cake).await?, "memo");
+
+    date_back(&pool).await?;
+    apply_ingredient_changes(
+        &pool,
+        12345,
+        cake,
+        Some("en"),
+        &[IngredientUpdate {
+            id: flour,
+            ingredient: NewIngredient {
+                name: "flour",
+                quantity: Some(3.0),
+                unit: Some("cups"),
+            },
+        }],
+        &[],
+        &[],
+    )
+    .await?;
+    assert!(moved(&pool, cake).await?, "an ingredient changed");
+
+    date_back(&pool).await?;
+    apply_ingredient_changes(&pool, 12345, cake, Some("en"), &[], &[], &[flour]).await?;
+    assert!(moved(&pool, cake).await?, "an ingredient removed");
+
+    date_back(&pool).await?;
+    let user = get_or_create_user(&pool, 12345, Some("en")).await?;
+    create_ingredient(
+        &pool,
+        user.id,
+        Some(cake),
+        "eggs",
+        Some(2.0),
+        None,
+        "2 eggs",
+    )
+    .await?;
+    assert!(moved(&pool, cake).await?, "an ingredient added");
+
+    date_back(&pool).await?;
+    sqlx::query("INSERT INTO recipe_links (recipe_a, recipe_b) VALUES ($1, $2)")
+        .bind(cake.min(bread))
+        .bind(cake.max(bread))
+        .execute(&pool)
+        .await?;
+    assert!(
+        moved(&pool, cake).await? && moved(&pool, bread).await?,
+        "linked"
+    );
+
+    date_back(&pool).await?;
+    assert!(delete_recipe(&pool, 12345, bread).await?);
+    assert!(moved(&pool, cake).await?, "its linked recipe is gone");
     Ok(())
 }

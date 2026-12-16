@@ -145,6 +145,7 @@ pub async fn validate_database_schema(pool: &PgPool) -> Result<()> {
             ("created_at", "timestamp with time zone"),
             ("content_tsv", "tsvector"),
             ("note", "text"),
+            ("updated_at", "timestamp with time zone"),
         ],
     )
     .await?;
