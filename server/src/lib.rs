@@ -37,7 +37,7 @@ pub mod secret;
 pub mod telegram_connection;
 pub mod validation;
 
-// The business rules, in the `domain` crate (mobile/crates/domain), shared with the mobile app.
+// The business rules, in the `domain` crate (../domain), shared with the mobile app.
 // Re-exported under their old paths: `crate::units`, `just_ingredients::conversion`...
 pub use domain::{conversion, recipe_parts, text_processing, unit_view, units};
 

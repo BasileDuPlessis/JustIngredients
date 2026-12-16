@@ -4,7 +4,6 @@ The iOS and Android app: a Rust core (Crux), bridged by BoltFFI to SwiftUI and J
 Plan: `../specs/tasks/mobile-app.md`. Decisions: `docs/adr/`. Rules for agents: `CLAUDE.md`.
 
 ```text
-crates/domain    business rules shared with the server (units, conversion, scaling…); pure, wasm32
 crates/app       the Crux core: events, effects, models, views; no I/O, builds for wasm32
 crates/effects   Rust executors: HTTP (reqwest), cache (rusqlite)            (M6)
 crates/shared    BoltFFI bridge, effect router, Swift/Kotlin type generator (codegen)
@@ -12,6 +11,8 @@ apps/ios         SwiftUI app                                                 (M8
 apps/android     Compose app                                                 (M7)
 scripts/         bindings and library builds
 ```
+
+The business rules come from `../domain`, shared with the server (`../server`).
 
 A separate Cargo workspace from the server's, with the same toolchain (`../rust-toolchain.toml`).
 Versions are exact (`=x.y.z`) in `Cargo.toml`; the boltffi CLI must match the crate.

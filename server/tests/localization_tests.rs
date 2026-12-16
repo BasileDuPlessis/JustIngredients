@@ -305,10 +305,7 @@ fn every_key_in_the_locales_is_used_by_the_code() {
     );
     // The reasons a typed line is refused name their keys in the shared `domain` crate
     rust_files(
-        std::path::Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/mobile/crates/domain/src"
-        )),
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../domain/src")),
         &mut files,
     );
     let code: String = files

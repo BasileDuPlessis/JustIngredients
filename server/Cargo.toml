@@ -2,13 +2,13 @@
 name = "just-ingredients"
 version = "0.1.0"
 edition = "2024"
-# The toolchain of rust-toolchain.toml, deploy/Dockerfile and CI: bump them together
+# The toolchain of ../rust-toolchain.toml, deploy/Dockerfile and CI: bump them together
 rust-version = "1.99"
 license = "MIT"
 
 [dependencies]
 # The business rules, shared with the mobile core (specs/tasks/mobile-app.md §3.1)
-domain = { path = "mobile/crates/domain" }
+domain = { path = "../domain" }
 # rustls only (IMP-034): no OpenSSL in the binary nor in the image
 teloxide = { version = "0.17.0", default-features = false, features = ["ctrlc_handler", "rustls"] }
 serde = { version = "1.0", features = ["derive"] }

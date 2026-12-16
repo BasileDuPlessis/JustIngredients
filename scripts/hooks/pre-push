@@ -8,13 +8,14 @@ echo "🔍 Pre-push checks"
 
 ./scripts/check-unwraps.sh
 
-echo "🎨 cargo fmt --check"
-cargo fmt --all -- --check
-
-echo "🔧 cargo clippy"
-cargo clippy --all-targets --all-features --quiet -- -D warnings
-
-echo "🧪 cargo test --lib"
-cargo test --lib --quiet
+for crate in domain server; do
+    echo "📦 $crate"
+    (
+        cd "$crate"
+        cargo fmt --all -- --check
+        cargo clippy --all-targets --all-features --quiet -- -D warnings
+        cargo test --lib --quiet
+    )
+done
 
 echo "✅ All quality checks passed! Pushing..."

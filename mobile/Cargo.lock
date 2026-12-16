@@ -78,6 +78,7 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "crux_core",
+ "domain",
  "facet",
  "serde",
 ]

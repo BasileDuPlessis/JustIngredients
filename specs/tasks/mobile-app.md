@@ -6,7 +6,7 @@ Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 fait dans le code (releas
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
 - 2026-12-15 : M0 clos. Le code de l'essai est retiré du dépôt et reste lisible au tag git
   `spike-m0` ; les mesures sont dans `mobile/docs/m0-mesures.md`. Décisions 1 et 2 du §12 prises.
-- 2026-12-15 : M2, `domain` déménagé dans `mobile/crates/domain`, le serveur en dépend (détail
+- 2026-12-15 : M2, `domain` déménagé dans `domain/` à la racine, le serveur passe dans `server/` (détail
   sous le tableau du §13).
 
 UniFFI seul reste la solution de repli si l'essai M0 échoue (annexe). Ce plan remplace l'étude
@@ -69,13 +69,14 @@ Exemple de code du cœur, de son test et des écrans : section 14.
      `src/unit_view.rs`, `src/engine/scaling.rs`, `src/recipe_parts.rs`. Ils n'utilisent ni la
      base ni tokio (vérifié le 2026-12-14). Restent à vérifier leurs appels à `search::fold`,
      `validation::parse_*` et `extraction::mapping::format_quantity`.
-   - Ces fichiers **déménagent** dans `mobile/crates/domain`, et le serveur en dépend par chemin.
+   - Ces fichiers **déménagent** dans `domain/` (à la racine, ni au serveur ni au mobile), et le
+     serveur et le cœur mobile en dépendent par chemin.
      C'est le découpage en workspace qu'`engine-api.md` reportait.
    - Le déménagement touche le serveur en production : il passe dans un PR mécanique, sans
      changement de comportement.
 2. **Le « contrat OpenAPI existant » n'existe pas encore.**
    - La porte `/v1` est conçue (`engine-api.md` §6) mais pas construite.
-   - Le serveur produit le document (`utoipa`) dans `mobile/contracts/openapi.yaml`.
+   - Le serveur produit le document (`utoipa`) dans `contracts/openapi.yaml`.
    - La CI échoue si le fichier commité diffère de celui produit.
 3. **Pagination** : `/v1/recipes` aura un curseur (nom replié, created_at, id), jamais un décalage
    (`list_recipes` s'arrête à 500 aujourd'hui).
@@ -207,7 +208,8 @@ les effets système. Pas de logique : pas de `if offline`, pas de conversion. S'
   - Linux : `cargo test` (le cœur se teste entièrement là), clippy, `wasm32`, build Android.
   - macOS : build iOS. Les minutes macOS comptent ×10 dans le quota : seulement sur `main` et
     sur les étiquettes de release.
-- La CI du serveur compile aussi `domain`.
+- La CI du serveur teste `domain` seul (job `domain` : tests, clippy, `wasm32`) ; la CI mobile se
+  déclenche aussi sur `domain/**`.
 
 ## 10. Distribution
 
@@ -281,23 +283,38 @@ Encore ouvertes (à demander avant M3, M4 et M11) :
   `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
   l'instant (2026-12-15).
 
-**M2 en détail (code fait le 2026-12-15).** `mobile/crates/domain`, sans changement de
-comportement :
-- déplacés tels quels : `units`, `conversion`, `unit_view`, `recipe_parts`, `text_processing`
-  (`MeasurementMatch`), `engine/scaling.rs` (devenu `domain::scaling`) et `validation` ;
-- en plus du §3.1, car ces fichiers les appellent : `ValidationError` (avec `l10n_key`),
-  `format_quantity` (venu d'`extraction::mapping`) et, dans un nouveau module `text`,
-  `fold`, `singular`, `query_words` et `compare_names` (venus de `search`, qui garde la recherche
-  et `SearchableRecipe`, liés à chrono) ;
-- les fonctions de `domain::validation` refusent avec `ValidationError` ; `src/validation.rs`
+**M2 en détail (code fait le 2026-12-15).** Arborescence du dépôt, à l'image de la cible
+(une base commune, l'app Telegram sur Fly, deux apps mobiles) :
+
+```text
+domain/       règles métier, crate autonome : testé seul, compile en wasm32
+server/       l'app Telegram + MCP + /v1 (Cargo.toml, src, tests, migrations, locales, config,
+              .sqlx, deploy/ avec Dockerfile et fly.toml, scripts/ de déploiement, docs/)
+mobile/       workspace du cœur Rust (crates/app, effects, shared) et apps/ios, apps/android
+contracts/    openapi.yaml (M3), le contrat entre server et mobile
+scripts/      outils du dépôt : check-unwraps.sh, hooks/ (pre-push : domain puis server)
+```
+
+- Deux workspaces Cargo (`server`, `mobile`) : profils de compilation et versions figées
+  différents. `domain` n'appartient à aucun ; il garde les lints du serveur, pas le jeu
+  `pedantic` du mobile.
+- Déplacés tels quels dans `domain` : `units`, `conversion`, `unit_view`, `recipe_parts`,
+  `text_processing` (`MeasurementMatch`), `engine/scaling.rs` (devenu `domain::scaling`) et
+  `validation`. En plus du §3.1, car ces fichiers les appellent : `ValidationError` (avec
+  `l10n_key`), `format_quantity` (venu d'`extraction::mapping`) et, dans un nouveau module
+  `text`, `fold`, `singular`, `query_words` et `compare_names` (venus de `search`, qui garde la
+  recherche et `SearchableRecipe`, liés à chrono).
+- Les fonctions de `domain::validation` refusent avec `ValidationError` ; `server/src/validation.rs`
   garde les mêmes signatures (`AppError`) en appelant `domain`, et `From<ValidationError> for
-  AppError` est ajouté ;
-- le serveur réexporte les modules sous leurs anciens chemins (`pub use domain::units` dans
-  `lib.rs`, `pub use domain::scaling` dans `engine`) : aucun appel du serveur ne change ;
-- `domain/Cargo.toml` sans `workspace = true` (le Dockerfile ne copie que ce dossier de
-  `mobile/`) et avec les lints du serveur, pas le jeu `pedantic` du workspace mobile ;
-- le Dockerfile copie `mobile/crates/domain` ; la CI mobile vérifie `domain` en wasm32 ; le test
-  des clés de langue lit aussi `mobile/crates/domain/src`.
+  AppError` est ajouté. Le serveur réexporte les modules sous leurs anciens chemins
+  (`pub use domain::units` dans `lib.rs`, `pub use domain::scaling` dans `engine`) : aucun
+  appel du serveur ne change. `app` (mobile) dépend déjà de `domain`.
+- L'image Docker se construit depuis la racine (`-f server/deploy/Dockerfile .`), avec
+  `server/` et `domain/` seulement (`.dockerignore`). La CI serveur tourne dans `server/`
+  (`working-directory`), plus un job `domain`. Le test des clés de langue lit aussi
+  `../domain/src`. Dependabot cargo : `/server`.
+- Dans les specs, les chemins `src/…`, `tests/…`, `migrations/…` du serveur s'entendent
+  désormais sous `server/`.
 - Reste : la release serveur (le propriétaire approuve).
 
 **M1 en détail (fait le 2026-12-15).** Workspace `mobile/` à part (`mobile/README.md`) :

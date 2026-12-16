@@ -75,10 +75,10 @@ jobs:
         echo "image=$image" >> "$GITHUB_OUTPUT"
 
     - name: Deploy the image tested on staging
-      run: flyctl deploy --ha=false --config deploy/fly.toml --app "$APP" --image "$IMAGE:sha-$GITHUB_SHA"
+      run: flyctl deploy --ha=false --config server/deploy/fly.toml --app "$APP" --image "$IMAGE:sha-$GITHUB_SHA"
 
     - name: Post-deployment validation
-      run: ./scripts/check-health.sh "$PRODUCTION_URL"
+      run: ./server/scripts/check-health.sh "$PRODUCTION_URL"
 
     - name: Roll back to the previous image
       id: rollback
@@ -87,7 +87,7 @@ jobs:
         PREVIOUS_IMAGE: ${{ steps.previous.outputs.image }}
       run: |
         flyctl deploy --ha=false --config "$RUNNER_TEMP/previous-fly.toml" --app "$APP" --image "$PREVIOUS_IMAGE"
-        ./scripts/check-health.sh "$PRODUCTION_URL"
+        ./server/scripts/check-health.sh "$PRODUCTION_URL"
 
     - name: Notify deployment result
       if: always()

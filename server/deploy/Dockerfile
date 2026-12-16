@@ -13,31 +13,33 @@ RUN apt-get update \
        build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-COPY Cargo.toml Cargo.lock ./
-# The business rules, a path dependency shared with the mobile app: only this crate of mobile/
-COPY mobile/crates/domain/Cargo.toml ./mobile/crates/domain/
+# Built from the repository root (`docker build -f server/deploy/Dockerfile .`): the server
+# uses the shared business rules of ../domain by path. Same layout as the repository.
+COPY server/Cargo.toml server/Cargo.lock ./server/
+COPY domain/Cargo.toml ./domain/
+WORKDIR /app/server
 
 # Dependencies first, against placeholder sources: this layer is reused (CI layer cache) as long
 # as the manifests and Cargo.lock do not change, so a code change only rebuilds our crates.
-RUN mkdir -p src mobile/crates/domain/src \
+RUN mkdir -p src ../domain/src \
     && echo 'fn main() {}' > src/main.rs \
-    && touch src/lib.rs mobile/crates/domain/src/lib.rs \
+    && touch src/lib.rs ../domain/src/lib.rs \
     && cargo build --release \
-    && rm -rf src mobile/crates/domain/src
+    && rm -rf src ../domain/src
 
-COPY src ./src
-COPY mobile/crates/domain/src ./mobile/crates/domain/src
-COPY build.rs ./
+COPY domain/src ../domain/src
+COPY server/src ./src
+COPY server/build.rs ./
 # The schema migrations are embedded into the binary (sqlx::migrate!)
-COPY migrations ./migrations
+COPY server/migrations ./migrations
 # The extraction prompt and schema are compiled into the binary (include_str!)
-COPY config ./config
-COPY locales ./locales
-COPY .sqlx ./.sqlx
+COPY server/config ./config
+COPY server/locales ./locales
+COPY server/.sqlx ./.sqlx
 
 # COPY keeps the files' times, which can be older than the placeholder build: touch them so
-# cargo rebuilds the crate.
-RUN touch src/main.rs src/lib.rs mobile/crates/domain/src/*.rs \
+# cargo rebuilds the crates.
+RUN touch src/main.rs src/lib.rs ../domain/src/*.rs \
     && cargo build --release \
     && strip --strip-unneeded target/release/just-ingredients
 
@@ -50,7 +52,7 @@ RUN apt-get update \
 
 WORKDIR /app
 
-COPY --from=builder /app/target/release/just-ingredients /usr/local/bin/just-ingredients
+COPY --from=builder /app/server/target/release/just-ingredients /usr/local/bin/just-ingredients
 
 # Fail the build instead of shipping an image whose binary cannot start.
 RUN ! ldd /usr/local/bin/just-ingredients | grep 'not found'

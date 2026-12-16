@@ -20,6 +20,14 @@ Fly.io. Specifications: [`specs/`](specs/README.md), in particular
 [Telegram Bot](specs/telegram-bot.md), [Ingredient Extraction](specs/llm-extraction.md),
 [Database Design](specs/database-design.md) and [Deployment](specs/deployment.md).
 
+## Repository
+```text
+domain/      business rules shared by the server and the mobile apps (Rust, pure)
+server/      the Telegram bot, the MCP server and the /v1 API, deployed on Fly.io
+mobile/      the iOS and Android apps (Rust core with Crux, SwiftUI, Compose): mobile/README.md
+contracts/   the /v1 contract between the server and the mobile apps
+```
+
 ## Running Locally
 Prerequisites: Rust 1.99, PostgreSQL, a Telegram bot token from @BotFather and a Gemini API key.
 
@@ -27,7 +35,8 @@ Prerequisites: Rust 1.99, PostgreSQL, a Telegram bot token from @BotFather and a
 git clone https://github.com/BasileDuPlessis/JustIngredients.git
 cd JustIngredients
 cp .env.example .env   # set TELEGRAM_BOT_TOKEN, DATABASE_URL and GEMINI_API_KEY
-cargo run
+cd server
+cargo run              # .env is read from server/ or a parent directory
 ```
 
 Use a test bot token locally, never the production one: two bots polling the same token steal
@@ -43,6 +52,7 @@ local logs; JSON by default); see [`.env.example`](.env.example). Metrics and mo
 ## Development
 ```bash
 ./scripts/hooks/install.sh   # once: pre-push hook (unwrap check, fmt, clippy, unit tests)
+cd server                    # or domain/, which has its own tests
 cargo fmt --all
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test

@@ -68,7 +68,7 @@ jobs:
     # (Fly creates two machines on the first deploy of an app unless told otherwise)
     - name: Deploy the tested image
       run: |
-        flyctl deploy --ha=false --config deploy/fly-staging.toml --app "$STAGING_APP" \
+        flyctl deploy --ha=false --config server/deploy/fly-staging.toml --app "$STAGING_APP" \
           --image "$IMAGE:sha-$DEPLOY_SHA"
 
     # A stopped machine keeps its new image but stays stopped after a deploy, and staging does

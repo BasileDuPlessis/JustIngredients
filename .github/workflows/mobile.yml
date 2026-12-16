@@ -7,12 +7,14 @@ on:
     branches: [ main ]
     paths:
       - 'mobile/**'
+      - 'domain/**'
       - 'rust-toolchain.toml'
       - '.github/workflows/mobile.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'mobile/**'
+      - 'domain/**'
       - 'rust-toolchain.toml'
       - '.github/workflows/mobile.yml'
 

@@ -1,6 +1,12 @@
 # flyctl launch added from .gitignore
+# The image is built from the repository root but needs only server/ and domain/
+mobile
+specs
+**/node_modules
+.git
+
 # Rust build
-target
+**/target
 
 # Cargo package files
 **/**/*.rs.bk
@@ -27,4 +33,4 @@ target
 
 # Database files
 **/*.db
-fly.toml
+**/fly.toml

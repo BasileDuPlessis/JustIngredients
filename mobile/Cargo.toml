@@ -1,9 +1,9 @@
 # The mobile core (specs/tasks/mobile-app.md §6). Its own workspace, apart from the server's;
-# the toolchain is the repository's (../rust-toolchain.toml), so `domain` (M2) builds the same
+# the toolchain is the repository's (../rust-toolchain.toml), so `domain` builds the same
 # for both.
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/domain", "crates/effects", "crates/shared"]
+members = ["crates/app", "crates/effects", "crates/shared"]
 
 [workspace.package]
 edition = "2024"
@@ -15,7 +15,8 @@ publish = false
 # The boltffi CLI must match `boltffi` (scripts/check-boltffi.sh).
 [workspace.dependencies]
 app = { path = "crates/app" }
-domain = { path = "crates/domain" }
+# The business rules, shared with the server: a member of the root workspace (../Cargo.toml)
+domain = { path = "../domain" }
 effects = { path = "crates/effects" }
 boltffi = "=0.32.1"
 crux_core = "=0.20.0"

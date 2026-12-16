@@ -19,10 +19,15 @@ env:
   # One image per commit of main, deployed as is to staging and then production
   IMAGE: ghcr.io/basileduplessis/justingredients
 
+# The server (server/) and the business rules it shares with the mobile app (domain/). The
+# mobile core has its own workflow (mobile.yml).
 jobs:
   build:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: server
     services:
       postgres:
         image: postgres:16
@@ -39,6 +44,8 @@ jobs:
 
     - name: Cache dependencies
       uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: server
 
     - name: Build
       run: cargo build
@@ -100,6 +107,9 @@ jobs:
   lint:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
     steps:
     - uses: actions/checkout@v7
 
@@ -110,15 +120,58 @@ jobs:
 
     - name: Cache dependencies
       uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: server
 
     - name: Run clippy
       run: cargo clippy --all-targets --all-features -- -D warnings
 
     - name: Check for unwrap violations
+      working-directory: .
       run: ./scripts/check-unwraps.sh
 
     - name: Check formatting
       run: cargo fmt --all -- --check
+
+  # The shared business rules, on their own: tests, lints, and the wasm32 build the mobile
+  # core needs (specs/tasks/mobile-app.md §3.6)
+  domain:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: domain
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@1.99
+      with:
+        components: clippy, rustfmt
+
+    - name: Cache dependencies
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: domain
+
+    - name: Check formatting
+      run: cargo fmt --all -- --check
+
+    - name: Run clippy
+      run: cargo clippy --all-targets -- -D warnings
+
+    - name: Run tests
+      run: cargo test --all-targets
+
+    - name: Run doc tests
+      run: cargo test --doc
+
+    # Added here: the target of the setup step lands outside the toolchain that
+    # ../rust-toolchain.toml selects (as in mobile.yml)
+    - name: Check for wasm32
+      run: |
+        rustup target add wasm32-unknown-unknown
+        cargo check --target wasm32-unknown-unknown
 
   security:
     runs-on: ubuntu-26.04
@@ -131,13 +184,14 @@ jobs:
     - name: Check advisories and sources
       uses: EmbarkStudios/cargo-deny-action@v2
       with:
+        manifest-path: server/Cargo.toml
         command: check advisories sources
 
   image:
     # Built once, after every check passed, and only for main: staging and production deploy
     # this exact image (public package, so Fly pulls it without credentials)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build, lint, security]
+    needs: [build, lint, domain, security]
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     permissions:
@@ -172,8 +226,9 @@ jobs:
       if: steps.existing.outputs.pushed != 'true'
       uses: docker/build-push-action@v7
       with:
+        # The root: the image needs server/ and domain/ (server/deploy/Dockerfile)
         context: .
-        file: deploy/Dockerfile
+        file: server/deploy/Dockerfile
         push: true
         tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
         cache-from: type=gha

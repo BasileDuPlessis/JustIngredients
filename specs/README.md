@@ -3,6 +3,13 @@
 Specifications of the JustIngredients bot. Feature specs describe what the code does today;
 task plans describe planned work and record its progress.
 
+## Repository layout
+
+`server/` (the Telegram bot, MCP and `/v1`, deployed on Fly), `domain/` (the business rules
+shared with the mobile apps), `mobile/` (the iOS and Android apps), `contracts/` (the `/v1`
+contract). Paths such as `src/…`, `tests/…` or `migrations/…` in these specs are the server's,
+under `server/`.
+
 ## Directory Structure
 
 ```

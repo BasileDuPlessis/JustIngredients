@@ -5,6 +5,9 @@
 
 set -e  # Exit on any error
 
+# From the repository root: the image needs server/ and domain/ (server/deploy/Dockerfile)
+cd "$(dirname "$0")/../.."
+
 echo "🚀 Starting JustIngredients deployment..."
 
 # Check if fly CLI is installed
@@ -84,7 +87,7 @@ fly secrets set TELEGRAM_BOT_TOKEN="$TELEGRAM_BOT_TOKEN" GEMINI_API_KEY="$GEMINI
 
 # Deploy the app
 echo "🚀 Deploying the application..."
-fly deploy --config deploy/fly.toml --app "$APP_NAME"
+fly deploy . --config server/deploy/fly.toml --dockerfile server/deploy/Dockerfile --app "$APP_NAME"
 
 # Wait for app to be ready
 echo "⏳ Waiting for application to start..."
