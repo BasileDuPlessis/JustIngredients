@@ -3,6 +3,7 @@
 //! returns plain values or an [`EngineError`]. The engine knows nothing of Telegram, HTTP or MCP:
 //! `tests/architecture_tests.rs` checks what it may use.
 
+pub mod account;
 pub mod events;
 pub mod oauth;
 pub mod photos;
@@ -35,7 +36,8 @@ impl Owner {
 
 /// The language of the texts the engine composes (unit names: "c. à s." or "tbsp"; decimal
 /// comma or point): French or English, the two languages of the bot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
 pub enum Lang {
     Fr,
     #[default]

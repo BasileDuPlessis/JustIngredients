@@ -616,12 +616,49 @@ pub async fn alphabetical_recipes(pool: &PgPool, telegram_id: i64) -> Result<Vec
     .context("Failed to get the recipes")?;
 
     let mut recipes: Vec<RecipeSummary> = rows;
-    recipes.sort_by(|a, b| {
-        crate::search::compare_names(&a.name, &b.name)
-            .then(a.created_at.cmp(&b.created_at))
-            .then(a.id.cmp(&b.id))
-    });
+    recipes.sort_by(|a, b| list_order(&a.name, a.created_at, a.id, &b.name, b.created_at, b.id));
     Ok(recipes)
+}
+
+/// A saved recipe as the `/v1` list gives it: [`RecipeSummary`] and when it last changed
+/// (migration 18).
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct ListedRecipe {
+    pub id: i64,
+    pub name: String,
+    pub note: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// The named recipes of `telegram_id` in the order of [`alphabetical_recipes`], with when each
+/// last changed.
+pub async fn listed_recipes(pool: &PgPool, telegram_id: i64) -> Result<Vec<ListedRecipe>> {
+    let mut recipes = sqlx::query_as::<_, ListedRecipe>(
+        "SELECT id, recipe_name AS name, note, created_at, updated_at FROM recipes \
+         WHERE telegram_id = $1 AND recipe_name IS NOT NULL",
+    )
+    .bind(telegram_id)
+    .fetch_all(pool)
+    .await
+    .context("Failed to list the recipes")?;
+    recipes.sort_by(|a, b| list_order(&a.name, a.created_at, a.id, &b.name, b.created_at, b.id));
+    Ok(recipes)
+}
+
+/// The order of the bot's recipe list: names (case and accents ignored, numbers by value), then
+/// oldest first, then by id.
+pub fn list_order(
+    a_name: &str,
+    a_created: DateTime<Utc>,
+    a_id: i64,
+    b_name: &str,
+    b_created: DateTime<Utc>,
+    b_id: i64,
+) -> std::cmp::Ordering {
+    crate::search::compare_names(a_name, b_name)
+        .then(a_created.cmp(&b_created))
+        .then(a_id.cmp(&b_id))
 }
 
 /// Where a recipe of `telegram_id` comes in the recipe list, from 0; `None` when it is not

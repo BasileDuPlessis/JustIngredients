@@ -86,6 +86,49 @@ pub async fn record_user_seen(
     Ok(())
 }
 
+/// Deletes the user of `telegram_id` and everything kept for them, in one transaction: their
+/// recipes and ingredients (the links between recipes go with them), the bot's messages and
+/// dialogue in their chat, their photo imports and daily photo counts, their unfinished OAuth
+/// sign-ins, then the user (keys, grants, codes and events go with it). Whether there was a user.
+/// The daily usage counts are not per user and stay.
+pub async fn delete_user_and_data(pool: &PgPool, telegram_id: i64) -> Result<bool> {
+    let mut tx = pool.begin().await.context("Failed to start the deletion")?;
+    let user_id: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM users WHERE telegram_id = $1 FOR UPDATE")
+            .bind(telegram_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .context("Failed to find the user to delete")?;
+    // `ingredients.user_id` and `recipes.telegram_id` do not cascade (migrations 1 and 9)
+    sqlx::query(
+        "DELETE FROM ingredients WHERE user_id = $1 \
+         OR recipe_id IN (SELECT id FROM recipes WHERE telegram_id = $2)",
+    )
+    .bind(user_id)
+    .bind(telegram_id)
+    .execute(&mut *tx)
+    .await
+    .context("Failed to delete the ingredients")?;
+    // A private chat's id is the user's
+    for (table, column) in [
+        ("recipes", "telegram_id"),
+        ("chat_messages", "chat_id"),
+        ("dialogues", "chat_id"),
+        ("user_photo_days", "telegram_id"),
+        ("photo_imports", "telegram_id"),
+        ("oauth_requests", "telegram_id"),
+        ("users", "telegram_id"),
+    ] {
+        sqlx::query(&format!("DELETE FROM {table} WHERE {column} = $1"))
+            .bind(telegram_id)
+            .execute(&mut *tx)
+            .await
+            .with_context(|| format!("Failed to delete from {table}"))?;
+    }
+    tx.commit().await.context("Failed to commit the deletion")?;
+    Ok(user_id.is_some())
+}
+
 /// Get or create a user by Telegram ID
 pub async fn get_or_create_user(
     pool: &PgPool,

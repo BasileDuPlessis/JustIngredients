@@ -14,7 +14,7 @@ use crate::unit_view::{self, UnitView};
 pub const MAX_LISTED: usize = 500;
 
 /// A recipe in a list: its id, its name and, in [`list`], its memo.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct RecipeEntry {
     pub id: i64,
     pub name: String,
@@ -23,7 +23,7 @@ pub struct RecipeEntry {
 }
 
 /// An ingredient of a recipe: as saved, and as the unit view shows it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct ShownIngredient {
     pub name: String,
     pub stored: StoredMeasure,
@@ -31,7 +31,7 @@ pub struct ShownIngredient {
 }
 
 /// A measure as saved: the quantity and the normalized unit, either missing ("sel").
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct StoredMeasure {
     pub quantity: Option<f64>,
     pub unit: Option<String>,
@@ -40,20 +40,21 @@ pub struct StoredMeasure {
 /// A measure as a card shows it ("180 g", "½ cuil. à café", "2"; empty without quantity nor unit),
 /// and whether the view converted it from the saved unit. Text only: there is no numeric
 /// converted value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct Shown {
     pub text: String,
     pub converted: bool,
 }
 
 /// One recipe as a card shows it, in a unit view.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct RecipeView {
     pub id: i64,
     /// `None` for a recipe saved without a name (versions before naming was required).
     pub name: Option<String>,
     #[serde(rename = "memo")]
     pub note: Option<String>,
+    #[schema(schema_with = unit_view_schema)]
     pub unit_view: UnitView,
     pub ingredients: Vec<ShownIngredient>,
     /// The other recipes of the same photo (UX plan U9), alphabetical.
@@ -65,13 +66,14 @@ pub struct RecipeView {
 }
 
 /// A scale as a view tells it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct ScaleShown {
     pub factor: f64,
     /// "× 4/3 (œufs : 3 → 4)".
     pub text: String,
     /// The factor as a button carries it: "4/3".
     #[serde(skip)]
+    #[schema(ignore)]
     pub ratio: super::scaling::Ratio,
 }
 
@@ -85,6 +87,150 @@ pub struct ReadRecipe<'a> {
     pub linked: &'a [RecipeEntry],
     /// The recipe is written in English: "as in the recipe" names its units in English.
     pub english_recipe: bool,
+}
+
+/// The most recipes a [`page`] holds.
+pub const PAGE_SIZE: usize = 100;
+
+/// The schema of a [`UnitView`]: its names, from [`UnitView::ALL`] (the `domain` crate knows
+/// nothing of OpenAPI).
+pub fn unit_view_schema() -> utoipa::openapi::Object {
+    utoipa::openapi::ObjectBuilder::new()
+        .schema_type(utoipa::openapi::schema::Type::String)
+        .enum_values(Some(UnitView::ALL.map(UnitView::as_str)))
+        .description(Some("How measures are shown: as in the recipe, by weight, French units (the default), US units."))
+        .build()
+}
+
+/// A recipe in a [`RecipePage`]: [`RecipeEntry`] and when it last changed (its name, memo,
+/// ingredients or linked recipes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct PageEntry {
+    pub id: i64,
+    pub name: String,
+    #[serde(rename = "memo", skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Where a page of the list starts: just after the recipe it names, by the list's order. A
+/// recipe renamed, added or deleted since moves no other: the next page neither repeats nor skips
+/// one that stayed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct ListCursor {
+    #[serde(rename = "n")]
+    name: String,
+    #[serde(rename = "c")]
+    created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "i")]
+    id: i64,
+}
+
+impl ListCursor {
+    /// The cursor as a client carries it: opaque, URL-safe.
+    pub fn encode(&self) -> String {
+        use base64::Engine as _;
+        let json = serde_json::to_vec(self).unwrap_or_default();
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json)
+    }
+
+    /// A cursor given back by a client; `None` for anything [`encode`](Self::encode) did not
+    /// write.
+    pub fn decode(text: &str) -> Option<Self> {
+        use base64::Engine as _;
+        if text.len() > 2048 {
+            return None;
+        }
+        let json = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(text)
+            .ok()?;
+        serde_json::from_slice(&json).ok()
+    }
+}
+
+/// One page of the owner's recipes, and the cursor of the next one (`None`: the last page).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecipePage {
+    pub recipes: Vec<PageEntry>,
+    pub next: Option<ListCursor>,
+}
+
+/// The owner's named recipes in the bot's order, at most `size` (1 to [`PAGE_SIZE`]) after
+/// `after`.
+pub async fn page(
+    pool: &PgPool,
+    owner: Owner,
+    after: Option<&ListCursor>,
+    size: usize,
+) -> Result<RecipePage, EngineError> {
+    let all = crate::db::listed_recipes(pool, owner.telegram_id()).await?;
+    Ok(paginate(all, after, size))
+}
+
+/// [`page`] of recipes already read and sorted.
+pub fn paginate(
+    all: Vec<crate::db::ListedRecipe>,
+    after: Option<&ListCursor>,
+    size: usize,
+) -> RecipePage {
+    let size = size.clamp(1, PAGE_SIZE);
+    let mut rest: Vec<crate::db::ListedRecipe> = all
+        .into_iter()
+        .filter(|recipe| {
+            after.is_none_or(|after| {
+                crate::db::list_order(
+                    &recipe.name,
+                    recipe.created_at,
+                    recipe.id,
+                    &after.name,
+                    after.created_at,
+                    after.id,
+                )
+                .is_gt()
+            })
+        })
+        .collect();
+    let more = rest.len() > size;
+    rest.truncate(size);
+    let next = rest.last().filter(|_| more).map(|last| ListCursor {
+        name: last.name.clone(),
+        created_at: last.created_at,
+        id: last.id,
+    });
+    RecipePage {
+        recipes: rest.into_iter().map(page_entry).collect(),
+        next,
+    }
+}
+
+fn page_entry(recipe: crate::db::ListedRecipe) -> PageEntry {
+    PageEntry {
+        id: recipe.id,
+        name: recipe.name,
+        note: recipe.note,
+        updated_at: recipe.updated_at,
+    }
+}
+
+/// [`search`], each recipe found with its memo and when it last changed: one page, best first.
+pub async fn search_page(
+    pool: &PgPool,
+    owner: Owner,
+    query: &str,
+) -> Result<Vec<PageEntry>, EngineError> {
+    let found = search(pool, owner, query).await?;
+    let mut listed: std::collections::HashMap<i64, crate::db::ListedRecipe> =
+        crate::db::listed_recipes(pool, owner.telegram_id())
+            .await?
+            .into_iter()
+            .map(|recipe| (recipe.id, recipe))
+            .collect();
+    Ok(found
+        .into_iter()
+        .filter_map(|entry| listed.remove(&entry.id))
+        .take(PAGE_SIZE)
+        .map(page_entry)
+        .collect())
 }
 
 /// A user's recipes as [`list`] gives them: at most [`MAX_LISTED`], and how many there are.
@@ -342,6 +488,65 @@ pub fn convert(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn listed(id: i64, name: &str, hour: u32) -> crate::db::ListedRecipe {
+        use chrono::TimeZone as _;
+        let at = chrono::Utc
+            .with_ymd_and_hms(2026, 12, 1, hour, 0, 0)
+            .single()
+            .unwrap_or_default();
+        crate::db::ListedRecipe {
+            id,
+            name: name.to_string(),
+            note: None,
+            created_at: at,
+            updated_at: at,
+        }
+    }
+
+    fn ids(page: &RecipePage) -> Vec<i64> {
+        page.recipes.iter().map(|recipe| recipe.id).collect()
+    }
+
+    #[test]
+    fn pages_follow_the_list_without_repeating_or_skipping() {
+        let all = vec![
+            listed(3, "Brioche", 1),
+            listed(1, "Cake", 1),
+            listed(2, "Cake", 2),
+            listed(4, "Tarte", 1),
+        ];
+        let first = paginate(all.clone(), None, 2);
+        assert_eq!(ids(&first), vec![3, 1]);
+        let cursor = first.next.clone().map(|next| next.encode());
+        let after = cursor.as_deref().and_then(ListCursor::decode);
+        assert_eq!(after, first.next, "the cursor comes back as written");
+
+        let second = paginate(all.clone(), after.as_ref(), 2);
+        assert_eq!(ids(&second), vec![2, 4]);
+        assert_eq!(second.next, None, "the last page");
+
+        // The recipe the cursor names is gone, one before it added: the page starts after it
+        let changed = vec![
+            listed(5, "Abricot", 1),
+            listed(3, "Brioche", 1),
+            listed(2, "Cake", 2),
+            listed(4, "Tarte", 1),
+        ];
+        assert_eq!(ids(&paginate(changed, after.as_ref(), 2)), vec![2, 4]);
+
+        // Exactly one page: no next cursor
+        assert_eq!(paginate(all.clone(), None, 4).next, None);
+        // The size is kept from 1 to PAGE_SIZE
+        assert_eq!(ids(&paginate(all, None, 0)), vec![3]);
+    }
+
+    #[test]
+    fn only_a_cursor_written_by_the_server_is_read() {
+        for text in ["", "abc", "%%%", "eyJuIjoxfQ", &"A".repeat(4000)] {
+            assert_eq!(ListCursor::decode(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn a_conversion_reads_like_a_card() {

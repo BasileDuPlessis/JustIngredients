@@ -1895,3 +1895,159 @@ mod photo_imports {
         Ok(())
     }
 }
+
+/// Rows of `telegram_id` in every table that names a user: by Telegram id, private chat id or
+/// `users.id`. A table added later with one of these columns is counted too.
+async fn rows_of(pool: &PgPool, telegram_id: i64, user_id: i64) -> Result<Vec<(String, i64)>> {
+    let columns: Vec<(String, String)> = sqlx::query_as(
+        "SELECT table_name::text, column_name::text FROM information_schema.columns \
+         WHERE table_schema = 'public' AND column_name IN ('telegram_id', 'chat_id', 'user_id') \
+         ORDER BY table_name, column_name",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut found = Vec::new();
+    for (table, column) in columns {
+        let id = if column == "user_id" {
+            user_id
+        } else {
+            telegram_id
+        };
+        let count: i64 =
+            sqlx::query_scalar(&format!("SELECT count(*) FROM {table} WHERE {column} = $1"))
+                .bind(id)
+                .fetch_one(pool)
+                .await?;
+        found.push((format!("{table}.{column}"), count));
+    }
+    Ok(found)
+}
+
+/// One row for `telegram_id` in each table the bot and the doors write for a user.
+async fn everything_of(pool: &PgPool, telegram_id: i64, user_id: i64) -> Result<()> {
+    use just_ingredients::engine::tokens::{self, Access, Realm};
+    let owner = Owner::telegram(telegram_id);
+    tokens::create_with(pool, owner, Realm::Staging, Access::ReadWrite).await?;
+    let first = recipes::list(pool, owner).await?;
+    let recipe = first.recipes.first().context("a recipe")?.id;
+    just_ingredients::engine::writes::rename(
+        pool,
+        just_ingredients::engine::writes::Actor::telegram(owner),
+        recipe,
+        "Renamed",
+    )
+    .await?;
+    let seed = telegram_id.to_be_bytes().to_vec();
+    for statement in [
+        "INSERT INTO chat_messages (chat_id, message_id, kind) VALUES ($1, 1, 'card')",
+        "INSERT INTO dialogues (chat_id, state) VALUES ($1, '{}')",
+        "INSERT INTO user_photo_days (telegram_id, day, calls) VALUES ($1, CURRENT_DATE, 1)",
+        "INSERT INTO photo_imports (telegram_id, upload_hash, status, link_expires_at, expires_at) \
+         VALUES ($1, $2, 'waiting', now(), now())",
+        "INSERT INTO oauth_requests (state_hash, binding_hash, client_id, redirect_uri, \
+         code_challenge, scopes, resource, telegram_verifier, telegram_nonce, telegram_id, \
+         expires_at) VALUES ($2, $2 || '\\x01'::bytea, 'c', 'r', 'x', '{}', 'r', 'v', 'n', $1, now())",
+    ] {
+        sqlx::query(statement)
+            .bind(telegram_id)
+            .bind(&seed)
+            .execute(pool)
+            .await
+            .with_context(|| statement.to_string())?;
+    }
+    sqlx::query(
+        "INSERT INTO oauth_grants (user_id, client_id, scopes, resource) VALUES ($1, 'c', '{}', 'r')",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO oauth_codes (code_hash, user_id, client_id, redirect_uri, code_challenge, \
+         scopes, resource, expires_at) VALUES ($2, $1, 'c', 'r', 'x', '{}', 'r', now())",
+    )
+    .bind(user_id)
+    .bind(&seed)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres: set DATABASE_URL and run with --include-ignored"]
+async fn deleting_an_account_leaves_nothing_of_it_and_everything_of_others(
+    pool: PgPool,
+) -> Result<()> {
+    use just_ingredients::engine::account;
+    two_users(&pool).await?;
+    let alice = get_or_create_user(&pool, ALICE, None).await?.id;
+    let bob = get_or_create_user(&pool, BOB, None).await?.id;
+    everything_of(&pool, ALICE, alice).await?;
+    everything_of(&pool, BOB, bob).await?;
+    let bobs = rows_of(&pool, BOB, bob).await?;
+    assert!(
+        rows_of(&pool, ALICE, alice)
+            .await?
+            .iter()
+            .all(|(_, count)| *count > 0),
+        "Alice has a row in every table: {:?}",
+        rows_of(&pool, ALICE, alice).await?
+    );
+
+    account::delete(&pool, Owner::telegram(ALICE)).await?;
+    let left: Vec<(String, i64)> = rows_of(&pool, ALICE, alice)
+        .await?
+        .into_iter()
+        .filter(|(_, count)| *count > 0)
+        .collect();
+    assert!(left.is_empty(), "left of Alice: {left:?}");
+    assert_eq!(
+        rows_of(&pool, BOB, bob).await?,
+        bobs,
+        "Bob's rows are all there"
+    );
+    let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE telegram_id = $1")
+        .bind(ALICE)
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(users, 0);
+
+    // Again: nothing to delete is not an error
+    account::delete(&pool, Owner::telegram(ALICE)).await?;
+    Ok(())
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres: set DATABASE_URL and run with --include-ignored"]
+async fn pages_and_search_give_when_each_recipe_changed(pool: PgPool) -> Result<()> {
+    let (tart, _) = two_users(&pool).await?;
+    let owner = Owner::telegram(ALICE);
+    let first = recipes::page(&pool, owner, None, 2).await?;
+    let names: Vec<&str> = first
+        .recipes
+        .iter()
+        .map(|entry| entry.name.as_str())
+        .collect();
+    assert_eq!(names, ["crêpes", "sauce"]);
+    let rest = recipes::page(&pool, owner, first.next.as_ref(), 2).await?;
+    assert_eq!(
+        rest.recipes
+            .iter()
+            .map(|entry| entry.id)
+            .collect::<Vec<_>>(),
+        [tart]
+    );
+    assert_eq!(rest.next, None);
+    assert_eq!(rest.recipes[0].note.as_deref(), Some("Four 180 °C"));
+
+    let found = recipes::search_page(&pool, owner, "poireaux").await?;
+    assert_eq!(
+        found.iter().map(|entry| entry.id).collect::<Vec<_>>(),
+        [tart],
+        "not Bob's soup"
+    );
+    assert_eq!(found[0].updated_at, rest.recipes[0].updated_at);
+
+    let profile = just_ingredients::engine::account::profile(&pool, owner).await?;
+    assert_eq!(profile.lang, Lang::Fr);
+    Ok(())
+}
