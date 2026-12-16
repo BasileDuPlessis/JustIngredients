@@ -89,7 +89,7 @@ impl Guard {
         door: &'static str,
         scope: &'static str,
         limits: Limits,
-        oauth: Option<&super::oauth::OAuthSettings>,
+        oauth: Option<(&super::oauth::OAuthSettings, super::oauth::Resource)>,
     ) -> Arc<Self> {
         Self::build(pool, realm, door, scope, limits, oauth, false)
     }
@@ -100,13 +100,13 @@ impl Guard {
         door: &'static str,
         scope: &'static str,
         limits: Limits,
-        oauth: Option<&super::oauth::OAuthSettings>,
+        oauth: Option<(&super::oauth::OAuthSettings, super::oauth::Resource)>,
         problems: bool,
     ) -> Arc<Self> {
         let challenge = oauth
-            .and_then(|oauth| HeaderValue::from_str(&oauth.challenge()).ok())
+            .and_then(|(oauth, resource)| HeaderValue::from_str(&oauth.challenge(resource)).ok())
             .unwrap_or_else(|| HeaderValue::from_static("Bearer"));
-        let resource = oauth.map(|oauth| oauth.resource.clone());
+        let resource = oauth.map(|(oauth, resource)| oauth.resource_url(resource));
         Arc::new(Self {
             pool,
             realm,
@@ -131,7 +131,7 @@ impl Guard {
         door: &'static str,
         scope: &'static str,
         limits: Limits,
-        oauth: Option<&super::oauth::OAuthSettings>,
+        oauth: Option<(&super::oauth::OAuthSettings, super::oauth::Resource)>,
     ) -> Arc<Self> {
         Self::build(pool, realm, door, scope, limits, oauth, true)
     }

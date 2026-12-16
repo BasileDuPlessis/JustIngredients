@@ -1,9 +1,9 @@
 //! The discovery documents (`specs/tasks/oauth.md`, §2): what a client reads first, after the
-//! 401 of the MCP door.
+//! 401 of a door.
 //!
-//! - Protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp` (the
-//!   well-known path inserted before the resource's path) and at the root form: the resource and
-//!   its one authorization server.
+//! - Protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp` and
+//!   `…/v1` (the well-known path inserted before the resource's path), and at the root form for
+//!   `/mcp`: the resource, its one authorization server, its scopes.
 //! - Authorization server metadata (RFC 8414) at `/.well-known/oauth-authorization-server`
 //!   (the issuer has no path). No `openid-configuration`: the bot is not an OpenID provider.
 //!
@@ -19,8 +19,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde_json::json;
 
-use super::OAuthSettings;
-use crate::engine::tokens::{SCOPE_RECIPES_READ, SCOPE_RECIPES_WRITE};
+use super::{OAuthSettings, Resource};
+use crate::engine::tokens::{SCOPE_ACCOUNT_DELETE, SCOPE_RECIPES_READ, SCOPE_RECIPES_WRITE};
 
 /// The path of the authorization endpoint.
 pub const AUTHORIZE_PATH: &str = "/oauth/authorize";
@@ -34,13 +34,20 @@ pub fn router(settings: Arc<OAuthSettings>) -> Router {
         .route(
             &format!(
                 "/.well-known/oauth-protected-resource{}",
-                crate::doors::mcp::PATH
+                Resource::Mcp.path()
             ),
-            get(protected_resource),
+            get(|settings| async move { protected_resource(settings, Resource::Mcp) }),
+        )
+        .route(
+            &format!(
+                "/.well-known/oauth-protected-resource{}",
+                Resource::Api.path()
+            ),
+            get(|settings| async move { protected_resource(settings, Resource::Api) }),
         )
         .route(
             "/.well-known/oauth-protected-resource",
-            get(protected_resource),
+            get(|settings| async move { protected_resource(settings, Resource::Mcp) }),
         )
         .route(
             "/.well-known/oauth-authorization-server",
@@ -52,12 +59,20 @@ pub fn router(settings: Arc<OAuthSettings>) -> Router {
         .with_state(settings)
 }
 
-/// RFC 9728: the resource (exactly the URL the user enters), its authorization server, the scopes.
-pub fn protected_resource_document(settings: &OAuthSettings) -> serde_json::Value {
+/// RFC 9728: the resource (exactly the URL the user enters for `/mcp`), its authorization server,
+/// its scopes.
+pub fn protected_resource_document(
+    settings: &OAuthSettings,
+    resource: Resource,
+) -> serde_json::Value {
+    let scopes = match resource {
+        Resource::Mcp => [SCOPE_RECIPES_READ, SCOPE_RECIPES_WRITE],
+        Resource::Api => [SCOPE_RECIPES_READ, SCOPE_ACCOUNT_DELETE],
+    };
     json!({
-        "resource": settings.resource,
+        "resource": settings.resource_url(resource),
         "authorization_servers": [settings.issuer],
-        "scopes_supported": [SCOPE_RECIPES_READ, SCOPE_RECIPES_WRITE],
+        "scopes_supported": scopes,
         "bearer_methods_supported": ["header"],
         "resource_name": "JustIngredients",
     })
@@ -76,12 +91,12 @@ pub fn authorization_server_document(settings: &OAuthSettings) -> serde_json::Va
         "token_endpoint_auth_methods_supported": ["none"],
         "client_id_metadata_document_supported": true,
         "authorization_response_iss_parameter_supported": true,
-        "scopes_supported": [SCOPE_RECIPES_READ, SCOPE_RECIPES_WRITE],
+        "scopes_supported": [SCOPE_RECIPES_READ, SCOPE_RECIPES_WRITE, SCOPE_ACCOUNT_DELETE],
     })
 }
 
-async fn protected_resource(State(settings): State<Arc<OAuthSettings>>) -> Response {
-    document(&protected_resource_document(&settings))
+fn protected_resource(State(settings): State<Arc<OAuthSettings>>, resource: Resource) -> Response {
+    document(&protected_resource_document(&settings, resource))
 }
 
 async fn authorization_server(State(settings): State<Arc<OAuthSettings>>) -> Response {
@@ -128,8 +143,15 @@ mod tests {
     #[test]
     fn the_documents_name_one_issuer_and_the_exact_resource() {
         let settings = OAuthSettings::for_host("just-ingredients.fly.dev");
-        let resource = protected_resource_document(&settings);
+        let resource = protected_resource_document(&settings, Resource::Mcp);
         assert_eq!(resource["resource"], "https://just-ingredients.fly.dev/mcp");
+        let api = protected_resource_document(&settings, Resource::Api);
+        assert_eq!(api["resource"], "https://just-ingredients.fly.dev/v1");
+        assert_eq!(
+            api["scopes_supported"],
+            json!(["recipes:read", "account:delete"]),
+            "the apps never write"
+        );
         assert_eq!(
             resource["authorization_servers"],
             json!(["https://just-ingredients.fly.dev"])

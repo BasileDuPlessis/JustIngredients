@@ -607,7 +607,8 @@ async fn an_assistant_connected_with_oauth_uses_its_grant(pool: PgPool) -> Resul
     let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     let client = "https://claude.ai/oauth/mcp-oauth-client-metadata";
     let callback = "https://claude.ai/api/mcp/auth_callback";
-    let resource = OAuthSettings::for_host("127.0.0.1").resource;
+    let resource = OAuthSettings::for_host("127.0.0.1")
+        .resource_url(just_ingredients::doors::oauth::Resource::Mcp);
 
     // A sign-in of Alice; `write`: writing ticked
     let connect = |name: &'static str, write: bool| {

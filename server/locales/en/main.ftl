@@ -154,10 +154,14 @@ api-keys-limit = You have { $max } keys, the most allowed: revoke one to create 
 api-key-created = 🔑 New key { $hint }… Copy it now: it will be hidden in 10 minutes. Do not share it.
 api-key-server = MCP server:
 api-key-header = Header to send:
-api-grants-title = 🔗 Connected assistants
+api-grants-title = 🔗 Connected assistants and apps
 api-grants-line = • { $client } ({ $access }), connected { $created }
 api-grants-disconnect-button = 🔌 Disconnect { $client }
 api-grant-connected = 🔗 { $client } is now connected to your recipes ({ $access }). Not you? Disconnect it with the button below.
+api-grants-app-line = • { $client }, connected { $created }
+api-app-connected = 🔗 { $client } connected to your recipes: it can read them, and delete your account when you ask it to. Not you? Disconnect it with the button below.
+api-client-ios = iPhone app
+api-client-android = Android app
 api-grants-connect = For claude.ai or ChatGPT, no key needed: add { $url } as a connector, then sign in with Telegram.
 api-key-masked = 🔑 Key hidden: it is no longer shown here. Manage your keys with /key.
 

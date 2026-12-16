@@ -23,6 +23,9 @@ use crate::engine::tokens::{Authenticated, Realm, SCOPE_ACCOUNT_DELETE, SCOPE_RE
 use crate::engine::{EngineError, Lang, Owner};
 use crate::unit_view::UnitView;
 
+/// The door's path: the protected resource of the mobile apps' tokens.
+pub const PATH: &str = "/v1";
+
 /// Where the OpenAPI document is served, without a token.
 pub const OPENAPI_PATH: &str = "/v1/openapi.json";
 
@@ -31,10 +34,22 @@ struct Api {
     pool: PgPool,
 }
 
-/// The `/v1` routes behind their guard (personal keys; OAuth access tokens come with M4), and
-/// the OpenAPI document.
-pub fn router(pool: PgPool, realm: Realm, limits: Limits) -> Router {
-    let guard = Guard::with_problems(pool.clone(), realm, "v1", SCOPE_RECIPES_READ, limits, None);
+/// The `/v1` routes behind their guard (personal keys, and the apps' OAuth access tokens when
+/// the authorization server runs), and the OpenAPI document.
+pub fn router(
+    pool: PgPool,
+    realm: Realm,
+    limits: Limits,
+    oauth: Option<&super::oauth::OAuthSettings>,
+) -> Router {
+    let guard = Guard::with_problems(
+        pool.clone(),
+        realm,
+        "v1",
+        SCOPE_RECIPES_READ,
+        limits,
+        oauth.map(|settings| (settings, super::oauth::Resource::Api)),
+    );
     let routes = Router::new()
         .route("/v1/me", get(me).delete(delete_me))
         .route("/v1/recipes", get(list))

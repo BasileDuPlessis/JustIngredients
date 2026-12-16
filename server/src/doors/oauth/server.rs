@@ -35,12 +35,12 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 use tracing::{info, warn};
 
 use super::OAuthSettings;
-use super::clients::{self, Client};
+use super::clients::{Client, Kind};
 use super::page::{escape, lang_of, see_other, text};
 use super::telegram::{Attempt, CALLBACK_PATH, TelegramLogin};
 use crate::doors::address_key;
 use crate::engine::oauth::{self, Callback, CodeExchange, Decision, GrantError, SignInRequest};
-use crate::engine::tokens::{Realm, SCOPE_RECIPES_READ, SCOPE_RECIPES_WRITE};
+use crate::engine::tokens::{Realm, SCOPE_RECIPES_WRITE};
 use crate::engine::{Lang, Owner};
 use crate::observability::server::RateLimiter;
 
@@ -298,15 +298,6 @@ struct AuthorizeQuery {
     resource: Option<String>,
 }
 
-/// The scopes we know among `asked` (space separated); reading when none is known.
-fn known_scopes(asked: Option<&str>) -> Vec<String> {
-    let mut scopes = vec![SCOPE_RECIPES_READ.to_string()];
-    if asked.is_some_and(|asked| asked.split(' ').any(|scope| scope == SCOPE_RECIPES_WRITE)) {
-        scopes.push(SCOPE_RECIPES_WRITE.to_string());
-    }
-    scopes
-}
-
 /// Whether `challenge` has the form of an S256 challenge: 43 base64url characters.
 fn is_s256_challenge(challenge: &str) -> bool {
     challenge.len() == 43
@@ -331,7 +322,11 @@ async fn authorize(
     };
     let Query(query) = query.unwrap_or_default();
     // Who asks and where to answer: shown on a page if wrong, never redirected
-    let Some(client) = query.client_id.as_deref().and_then(clients::find) else {
+    let Some(client) = query
+        .client_id
+        .as_deref()
+        .and_then(|id| server.settings.client(id))
+    else {
         let refused: String = query
             .client_id
             .unwrap_or_default()
@@ -352,7 +347,7 @@ async fn authorize(
         .filter(|redirect| client.allows_redirect(redirect))
     else {
         warn!(
-            client_id = client.id,
+            client_id = %client.id,
             "OAuth sign-in refused: unknown redirect URI"
         );
         return stop_page(
@@ -395,10 +390,12 @@ async fn authorize(
             "code_challenge must be an S256 challenge",
         );
     };
+    // A client's tokens are for its one resource
+    let resource = server.settings.resource_url(client.resource);
     if query
         .resource
         .as_deref()
-        .is_some_and(|resource| resource != server.settings.resource)
+        .is_some_and(|asked| asked != resource)
     {
         return refuse("invalid_target", "unknown resource");
     }
@@ -412,12 +409,12 @@ async fn authorize(
     }
 
     let request = SignInRequest {
-        client_id: client.id.to_string(),
+        client_id: client.id.clone(),
         redirect_uri: redirect_uri.to_string(),
         client_state: state.clone(),
         code_challenge,
-        scopes: known_scopes(query.scope.as_deref()),
-        resource: server.settings.resource.clone(),
+        scopes: client.scopes(query.scope.as_deref()),
+        resource,
     };
     let attempt = Attempt::new();
     let binding = crate::engine::tokens::new_secret("");
@@ -437,7 +434,7 @@ async fn authorize(
         .and_then(|_| server.login.authorize_url(&attempt));
     match telegram {
         Ok(url) => {
-            info!(client_id = client.id, "OAuth sign-in started");
+            info!(client_id = %client.id, "OAuth sign-in started");
             let mut response = see_other(&url);
             response
                 .headers_mut()
@@ -628,7 +625,7 @@ async fn consent_page(
         .ok()
         .flatten()
         .unwrap_or(browser_lang);
-    let Some(client) = clients::find(&consent.request.client_id) else {
+    let Some(client) = server.settings.client(&consent.request.client_id) else {
         return unknown_sign_in(lang);
     };
     let Some(origin) = Client::redirect_origin(&consent.request.redirect_uri) else {
@@ -705,13 +702,36 @@ fn consent_html(view: &ConsentView<'_>) -> Response {
     } else {
         ""
     };
+    // An app reads and may delete the account; an assistant reads, and writes if ticked
+    let more = if let Kind::App(_) = view.client.kind {
+        format!(
+            "<p>✅ {}</p>",
+            text(
+                lang,
+                "Supprimer votre compte et toutes vos recettes, seulement quand vous le demandez \
+                 dans l'app",
+                "Delete your account and all your recipes, only when you ask for it in the app"
+            )
+        )
+    } else {
+        format!(
+            "<p><label><input type=\"checkbox\" name=\"write\" value=\"yes\"> {}{write_hint}\
+             </label></p>",
+            text(
+                lang,
+                "Les modifier aussi : renommer, écrire des mémos, créer des recettes, y compris \
+                 depuis une photo que JustIngredients lit (comptée dans vos photos du jour) ; \
+                 jamais supprimer",
+                "Change them too: rename, write memos, create recipes, from a photo \
+                 JustIngredients reads too (counted in your photos of the day); never delete"
+            )
+        )
+    };
     let body = format!(
         "<p>{intro}</p>\
          <form method=\"post\" action=\"{CONSENT_PATH}\">\
          <input type=\"hidden\" name=\"consent\" value=\"{token}\">\
-         <p>✅ {read}</p>\
-         <p><label><input type=\"checkbox\" name=\"write\" value=\"yes\"> {write}{write_hint}\
-         </label></p>\
+         <p>✅ {read}</p>{more}\
          <p>{back} <strong>{host}</strong>.</p>\
          <p><button type=\"submit\" name=\"decision\" value=\"allow\">{allow}</button> \
          <button type=\"submit\" name=\"decision\" value=\"deny\">{deny}</button></p>\
@@ -721,13 +741,6 @@ fn consent_html(view: &ConsentView<'_>) -> Response {
             lang,
             "Lire vos recettes et vos mémos",
             "Read your recipes and memos"
-        ),
-        write = text(
-            lang,
-            "Les modifier aussi : renommer, écrire des mémos, créer des recettes, y compris depuis \
-             une photo que JustIngredients lit (comptée dans vos photos du jour) ; jamais supprimer",
-            "Change them too: rename, write memos, create recipes, from a photo JustIngredients \
-             reads too (counted in your photos of the day); never delete"
         ),
         back = text(
             lang,
@@ -885,7 +898,11 @@ async fn token(
             "busy, try again",
         );
     };
-    let Some(client) = form.client_id.as_deref().and_then(clients::find) else {
+    let Some(client) = form
+        .client_id
+        .as_deref()
+        .and_then(|id| server.settings.client(id))
+    else {
         return token_error(StatusCode::UNAUTHORIZED, "invalid_client", "unknown client");
     };
     // Public clients: PKCE binds the code; a secret or an assertion sent anyway proves nothing
@@ -894,14 +911,14 @@ async fn token(
         || form.client_assertion.is_some()
     {
         info!(
-            client_id = client.id,
+            client_id = %client.id,
             "OAuth token request with client authentication: ignored"
         );
     }
     if form
         .resource
         .as_deref()
-        .is_some_and(|resource| resource != server.settings.resource)
+        .is_some_and(|asked| asked != server.settings.resource_url(client.resource))
     {
         return token_error(
             StatusCode::BAD_REQUEST,
@@ -925,7 +942,7 @@ async fn token(
                 server.realm,
                 CodeExchange {
                     code,
-                    client_id: client.id,
+                    client_id: &client.id,
                     redirect_uri,
                     verifier,
                     resource: form.resource.as_deref(),
@@ -946,7 +963,7 @@ async fn token(
                 &server.pool,
                 server.realm,
                 refresh_token,
-                client.id,
+                &client.id,
                 move |owner| server_for_check.allowed(owner),
             )
             .await
@@ -963,7 +980,7 @@ async fn token(
         Ok(issued) => {
             if let Some(grant) = issued.new_grant {
                 info!(
-                    client_id = client.id,
+                    client_id = %client.id,
                     grant_id = issued.grant_id,
                     replaced = grant.replaced,
                     "OAuth grant made"
@@ -989,7 +1006,7 @@ async fn token(
             )
         }
         Err(GrantError::TooOften) => {
-            warn!(client_id = client.id, "OAuth grant renewed too often");
+            warn!(client_id = %client.id, "OAuth grant renewed too often");
             token_error(
                 StatusCode::TOO_MANY_REQUESTS,
                 "invalid_request",
@@ -1000,10 +1017,10 @@ async fn token(
             match &refused {
                 GrantError::Reused { grant_id } => warn!(
                     grant_id,
-                    client_id = client.id,
+                    client_id = %client.id,
                     "OAuth grant revoked: a reused code or token"
                 ),
-                other => info!(reason = %other, client_id = client.id, "OAuth grant refused"),
+                other => info!(reason = %other, client_id = %client.id, "OAuth grant refused"),
             }
             // Only refusals are counted, and past the limit they answer 429: a valid code or
             // token from the same (shared) address is never refused for them
@@ -1027,16 +1044,6 @@ mod tests {
     use std::net::IpAddr;
 
     use super::*;
-
-    #[test]
-    fn only_known_scopes_and_reading_by_default() {
-        assert_eq!(known_scopes(None), [SCOPE_RECIPES_READ]);
-        assert_eq!(
-            known_scopes(Some("openid offline_access recipes:write")),
-            [SCOPE_RECIPES_READ, SCOPE_RECIPES_WRITE]
-        );
-        assert_eq!(known_scopes(Some("admin")), [SCOPE_RECIPES_READ]);
-    }
 
     #[test]
     fn an_s256_challenge_is_43_base64url_characters() {

@@ -240,6 +240,95 @@ pub struct ApiConfig {
     pub app_name: Option<String>,
     /// The sign-in with Telegram of the OAuth door (`specs/tasks/oauth.md`); `None`: no OAuth.
     pub telegram_login: Option<TelegramLoginConfig>,
+    /// The mobile apps allowed to open our sign-in's return address.
+    pub app_links: AppLinksConfig,
+}
+
+/// The mobile apps that may open `/app/callback` (`specs/tasks/mobile-app.md`, M4): what the
+/// Universal Links and App Links files name. Empty: the files answer 404.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AppLinksConfig {
+    /// `APP_APPLE_IDS`: the iOS apps as `TEAMID.bundle.id`, separated by commas or spaces.
+    pub apple_app_ids: Vec<String>,
+    /// `APP_ANDROID_PACKAGE`: the Android app's package name.
+    pub android_package: Option<String>,
+    /// `APP_ANDROID_CERT_SHA256`: the SHA-256 fingerprints of its signing certificates
+    /// (`AB:CD:…`, 32 bytes), separated by commas or spaces.
+    pub android_cert_sha256: Vec<String>,
+}
+
+impl AppLinksConfig {
+    fn from_values(
+        apple: Option<String>,
+        package: Option<String>,
+        certs: Option<String>,
+    ) -> AppResult<Self> {
+        let list = |value: Option<String>| -> Vec<String> {
+            value
+                .unwrap_or_default()
+                .split([',', ' '])
+                .filter(|item| !item.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let refused = |name: &str, value: &str| {
+            AppError::Config(format!("{name}: \"{value}\" is not in the expected form"))
+        };
+        let apple_app_ids = list(apple);
+        for id in &apple_app_ids {
+            let well_formed = id.split_once('.').is_some_and(|(team, bundle)| {
+                team.len() == 10
+                    && team
+                        .bytes()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+                    && !bundle.is_empty()
+                    && bundle
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+            });
+            if !well_formed {
+                return Err(refused("APP_APPLE_IDS", id));
+            }
+        }
+        let android_package = package.map(|package| package.trim().to_string());
+        if let Some(package) = &android_package {
+            let well_formed = package.contains('.')
+                && package
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_');
+            if !well_formed {
+                return Err(refused("APP_ANDROID_PACKAGE", package));
+            }
+        }
+        let android_cert_sha256: Vec<String> = list(certs)
+            .into_iter()
+            .map(|cert| cert.to_ascii_uppercase())
+            .collect();
+        for cert in &android_cert_sha256 {
+            let parts: Vec<&str> = cert.split(':').collect();
+            let well_formed = parts.len() == 32
+                && parts.iter().all(|part| {
+                    part.len() == 2
+                        && part
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+                });
+            if !well_formed {
+                return Err(refused("APP_ANDROID_CERT_SHA256", cert));
+            }
+        }
+        if android_package.is_some() != !android_cert_sha256.is_empty() {
+            return Err(AppError::Config(
+                "APP_ANDROID_PACKAGE and APP_ANDROID_CERT_SHA256 go together: set both or neither"
+                    .to_string(),
+            ));
+        }
+        Ok(Self {
+            apple_app_ids,
+            android_package,
+            android_cert_sha256,
+        })
+    }
 }
 
 /// The bot's "Log In With Telegram" client, as BotFather shows it (mini app, the bot, Login
@@ -344,6 +433,11 @@ impl AppConfig {
                         ));
                     }
                 },
+                app_links: AppLinksConfig::from_values(
+                    get("APP_APPLE_IDS"),
+                    get("APP_ANDROID_PACKAGE"),
+                    get("APP_ANDROID_CERT_SHA256"),
+                )?,
             },
         })
     }
@@ -520,6 +614,42 @@ mod tests {
         assert_eq!(config.bot.deduplication_ttl_secs, 300);
         assert!(config.server.bind_all_interfaces);
         assert!(!config.summary().contains(TOKEN));
+        Ok(())
+    }
+
+    /// The apps allowed to open the sign-in's return address: well formed, Android's two together.
+    #[test]
+    fn the_app_links_are_read_and_checked() -> AppResult<()> {
+        let cert = ["ab"; 32].join(":");
+        let links = AppLinksConfig::from_values(
+            Some("ABCDE12345.com.justingredients.app, ABCDE12345.com.justingredients.beta".into()),
+            Some("com.justingredients.app".into()),
+            Some(cert.clone()),
+        )?;
+        assert_eq!(links.apple_app_ids.len(), 2);
+        assert_eq!(links.android_cert_sha256, [cert.to_ascii_uppercase()]);
+        assert_eq!(
+            AppLinksConfig::from_values(None, None, None)?,
+            AppLinksConfig::default()
+        );
+        for (apple, package, certs) in [
+            (Some("abcde12345.com.x"), None, None),
+            (Some("ABCDE12345"), None, None),
+            (None, Some("com.x"), None),
+            (None, None, Some(cert.as_str())),
+            (None, Some("com x"), Some(cert.as_str())),
+            (None, Some("com.x"), Some("AB:CD")),
+        ] {
+            assert!(
+                AppLinksConfig::from_values(
+                    apple.map(str::to_string),
+                    package.map(str::to_string),
+                    certs.map(str::to_string)
+                )
+                .is_err(),
+                "{apple:?} {package:?} {certs:?}"
+            );
+        }
         Ok(())
     }
 

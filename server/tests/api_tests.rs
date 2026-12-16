@@ -20,8 +20,12 @@ const ALICE: i64 = 501;
 const BOB: i64 = 502;
 
 async fn serve(pool: &PgPool) -> Result<SocketAddr> {
-    let app =
-        just_ingredients::doors::api::router(pool.clone(), Realm::Production, Limits::default());
+    let app = just_ingredients::doors::api::router(
+        pool.clone(),
+        Realm::Production,
+        Limits::default(),
+        None,
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     tokio::spawn(async move {

@@ -90,7 +90,14 @@ pub fn router(
                 usize::try_from(limits.max_body_bytes).unwrap_or(usize::MAX),
             ),
     );
-    let guard = Guard::new(pool, realm, "mcp", SCOPE_RECIPES_READ, limits, oauth);
+    let guard = Guard::new(
+        pool,
+        realm,
+        "mcp",
+        SCOPE_RECIPES_READ,
+        limits,
+        oauth.map(|settings| (settings, super::oauth::Resource::Mcp)),
+    );
     let door = guarded(Router::new().nest_service(PATH, service), guard);
     match oauth {
         Some(settings) => door.merge(super::oauth::metadata::router(std::sync::Arc::new(

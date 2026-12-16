@@ -105,17 +105,32 @@ impl<'a> KeysView<'a> {
     }
 }
 
-/// The name an assistant is shown by: the allowed client's, else its client id's host.
-fn client_name(client_id: &str) -> String {
-    crate::doors::oauth::clients::find(client_id).map_or_else(
-        || {
-            reqwest::Url::parse(client_id)
-                .ok()
-                .and_then(|url| url.host_str().map(str::to_string))
-                .unwrap_or_else(|| client_id.chars().take(40).collect())
-        },
-        |client| client.name.to_string(),
-    )
+/// The name a connected client is shown by: "App iPhone" for our apps, the allowed assistant's
+/// name, else its client id's host.
+fn client_name(
+    client_id: &str,
+    localization: &Arc<LocalizationManager>,
+    language_code: Option<&str>,
+) -> String {
+    use crate::doors::oauth::clients::{self, App};
+    match App::of_client_id(client_id) {
+        Some(App::Ios) => t_lang(localization, "api-client-ios", language_code),
+        Some(App::Android) => t_lang(localization, "api-client-android", language_code),
+        None => clients::assistant_name(client_id).map_or_else(
+            || {
+                reqwest::Url::parse(client_id)
+                    .ok()
+                    .and_then(|url| url.host_str().map(str::to_string))
+                    .unwrap_or_else(|| client_id.chars().take(40).collect())
+            },
+            str::to_string,
+        ),
+    }
+}
+
+/// Whether a grant is one of our apps' (reading and deleting the account, never writing).
+fn is_app(client_id: &str) -> bool {
+    crate::doors::oauth::clients::App::of_client_id(client_id).is_some()
 }
 
 /// `/cle`: the keys message at the bottom, with its buttons and the list button.
@@ -395,17 +410,28 @@ fn render_keys(
         text.push_str("\n\n");
         text.push_str(&text_of("api-grants-title"));
         for grant in &view.grants {
+            let client = client_name(&grant.client_id, localization, language_code);
+            let created = date(grant.created_at);
             text.push('\n');
-            text.push_str(&t_args_lang(
-                localization,
-                "api-grants-line",
-                &[
-                    ("client", &client_name(&grant.client_id)),
-                    ("access", &access_of(grant.can_write)),
-                    ("created", &date(grant.created_at)),
-                ],
-                language_code,
-            ));
+            text.push_str(&if is_app(&grant.client_id) {
+                t_args_lang(
+                    localization,
+                    "api-grants-app-line",
+                    &[("client", &client), ("created", &created)],
+                    language_code,
+                )
+            } else {
+                t_args_lang(
+                    localization,
+                    "api-grants-line",
+                    &[
+                        ("client", &client),
+                        ("access", &access_of(grant.can_write)),
+                        ("created", &created),
+                    ],
+                    language_code,
+                )
+            });
         }
     }
     if let Some(url) = view.connect_url {
@@ -453,7 +479,10 @@ fn render_keys(
             t_args_lang(
                 localization,
                 "api-grants-disconnect-button",
-                &[("client", &client_name(&grant.client_id))],
+                &[(
+                    "client",
+                    &client_name(&grant.client_id, localization, language_code),
+                )],
                 language_code,
             ),
             format!("{DISCONNECT_PREFIX}{}", grant.id),
@@ -493,22 +522,31 @@ fn announcement(
     localization: &Arc<LocalizationManager>,
     language_code: Option<&str>,
 ) -> (String, InlineKeyboardMarkup) {
-    let client = client_name(client_id);
-    let access = t_lang(
-        localization,
-        if can_write {
-            "api-keys-access-write"
-        } else {
-            "api-keys-access-read"
-        },
-        language_code,
-    );
-    let text = t_args_lang(
-        localization,
-        "api-grant-connected",
-        &[("client", &client), ("access", &access)],
-        language_code,
-    );
+    let client = client_name(client_id, localization, language_code);
+    let text = if is_app(client_id) {
+        t_args_lang(
+            localization,
+            "api-app-connected",
+            &[("client", &client)],
+            language_code,
+        )
+    } else {
+        let access = t_lang(
+            localization,
+            if can_write {
+                "api-keys-access-write"
+            } else {
+                "api-keys-access-read"
+            },
+            language_code,
+        );
+        t_args_lang(
+            localization,
+            "api-grant-connected",
+            &[("client", &client), ("access", &access)],
+            language_code,
+        )
+    };
     let keyboard = InlineKeyboardMarkup::new([[InlineKeyboardButton::callback(
         t_args_lang(
             localization,
@@ -642,11 +680,13 @@ mod tests {
             grants: vec![
                 grant(7, "https://claude.ai/oauth/mcp-oauth-client-metadata"),
                 grant(8, "https://chatgpt.com/oauth/client.json"),
+                grant(9, "https://just-ingredients.fly.dev/app/ios.json"),
             ],
             connect_url: Some("https://just-ingredients.fly.dev/mcp"),
         };
         let (text, keyboard) = render_keys(&shown, &localization, Some("fr"));
-        assert!(text.contains("🔗 Assistants connectés"), "{text}");
+        assert!(text.contains("🔗 Assistants et apps connectés"), "{text}");
+        assert!(text.contains("• App iPhone, connectée le"), "{text}");
         assert!(text.contains("• claude.ai (lecture seule)"), "{text}");
         assert!(
             text.contains("• chatgpt.com (lecture et écriture)"),
@@ -664,13 +704,18 @@ mod tests {
                 "api_key_revoke:1",
                 "api_grant_revoke:7",
                 "api_grant_revoke:8",
+                "api_grant_revoke:9",
                 "show_list"
             ]
         );
         let (text, _) = render_keys(&view(&[]), &localization, Some("fr"));
         assert!(!text.contains("connecteur"), "no OAuth, no hint: {text}");
         assert_eq!(
-            client_name("https://other.example/client.json"),
+            client_name(
+                "https://other.example/client.json",
+                &localization,
+                Some("fr")
+            ),
             "other.example"
         );
     }
@@ -694,6 +739,19 @@ mod tests {
         assert!(text.contains("Ce n'est pas vous ?"));
         assert_eq!(buttons(&keyboard), ["api_grant_revoke:9"]);
         assert!(is_key_button("api_grant_revoke:9"), "handled as /cle's");
+
+        let (text, keyboard) = announcement(
+            10,
+            "https://just-ingredients.fly.dev/app/android.json",
+            false,
+            &localization,
+            Some("fr"),
+        );
+        assert!(
+            text.starts_with("🔗 App Android connectée à vos recettes"),
+            "{text}"
+        );
+        assert_eq!(buttons(&keyboard), ["api_grant_revoke:10"]);
     }
 
     #[test]
@@ -711,6 +769,7 @@ mod tests {
             beta_users: vec![42],
             app_name: Some("just-ingredients-staging".to_string()),
             telegram_login: None,
+            app_links: crate::config::AppLinksConfig::default(),
         });
         assert!(access.allows(42));
         assert!(!access.allows(43));

@@ -146,11 +146,12 @@ async fn main() -> Result<()> {
         just_ingredients::doors::guard::Limits::default(),
         oauth.as_ref().map(|(settings, _)| settings),
     );
-    // The mobile apps' HTTP API (personal keys until OAuth reaches it, M4)
+    // The mobile apps' HTTP API
     doors = doors.merge(just_ingredients::doors::api::router(
         (*shared_pool).clone(),
         realm,
         just_ingredients::doors::guard::Limits::default(),
+        oauth.as_ref().map(|(settings, _)| settings),
     ));
     if oauth.is_some() {
         tokio::spawn(just_ingredients::doors::oauth::run_purge(
@@ -167,6 +168,11 @@ async fn main() -> Result<()> {
                 login.clone(),
                 app_config.api.beta_users.clone(),
             ),
+        ));
+        // The apps' client documents, return address and link files
+        doors = doors.merge(just_ingredients::doors::oauth::app::router(
+            settings.clone(),
+            app_config.api.app_links.clone(),
         ));
         info!(issuer = %settings.issuer, "OAuth authorization server served");
     }

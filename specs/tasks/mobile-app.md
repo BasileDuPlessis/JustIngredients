@@ -358,6 +358,38 @@ Fait comme prévu, avec ces précisions :
 Écarté : `GET /v1/convert` (`engine-api.md` §6), dont l'app n'a pas besoin, car la conversion se
 fait sur le téléphone avec `domain`.
 
+**M4 en détail (en cours, 2026-12-16).** Ce que la lecture du code change au plan :
+- La liste des clients (`doors/oauth/clients.rs`) est figée et ne connaît qu'une ressource
+  (`/mcp`). Les ids des clients mobiles dépendent de l'hôte (staging ou prod) : la liste est
+  construite depuis l'hôte, avec pour chaque client **sa** ressource et **ses** scopes.
+- Les identifiants des apps (Team ID Apple et bundle id, package Android et empreinte de la clé
+  de signature) ne seront connus qu'à M7, M8 et M11 : ils viennent de variables d'environnement.
+  Sans elles, les fichiers `.well-known` répondent 404.
+
+Le travail, dans l'ordre (un commit par point, tests verts à chaque fois) :
+1. **Clients par hôte et par ressource** : `ios` et `android`, ids
+   `https://{hôte}/app/ios.json` et `/app/android.json` (documents CIMD servis à ces adresses,
+   `token_endpoint_auth_method: none`), retour unique `https://{hôte}/app/callback`. Leur
+   ressource est `/v1`, leurs scopes `recipes:read` et `account:delete`, jamais
+   `recipes:write`. Les assistants gardent `/mcp` et ne peuvent pas demander `account:delete`.
+   Une ressource qui n'est pas celle du client est refusée (`invalid_target`).
+2. **Ressource `/v1`** : son document RFC 9728 (`/.well-known/oauth-protected-resource/v1`), le
+   guard de `/v1` accepte les jetons OAuth de cette ressource et son 401 porte le
+   `WWW-Authenticate` qui y mène. Un jeton `/mcp` est refusé sur `/v1`, et l'inverse.
+3. **Page de consentement des apps** : pas de case « écriture », la phrase dit que l'app lit les
+   recettes et peut supprimer le compte à la demande de la personne.
+4. **Universal Links et App Links** : `/.well-known/apple-app-site-association` (`applinks` sur
+   `/app/callback`, `webcredentials` pour `ASWebAuthenticationSession`) depuis
+   `APP_APPLE_IDS`, `/.well-known/assetlinks.json` depuis `APP_ANDROID_PACKAGE` et
+   `APP_ANDROID_CERT_SHA256`. `/app/callback` ouvert dans un navigateur (app absente) montre
+   une page « retournez dans l'app », sans journaliser le code.
+5. **Bot** : « 🔗 App iPhone connectée » (ou Android) à la connexion ; `/cle` liste les apps
+   avec les assistants.
+6. **Tests** (`tests/oauth_tests.rs`) : le parcours complet du client iOS jusqu'à `GET /v1/me`
+   et `DELETE /v1/me`, les jetons croisés refusés, un assistant qui demande `account:delete`,
+   les fichiers `.well-known`.
+7. **Docs** (`oauth.md`, `mcp.md`, `deployment.md` pour les variables) ; release M3 et M4.
+
 **M2 en détail (code fait le 2026-12-15).** Arborescence du dépôt, à l'image de la cible
 (une base commune, l'app Telegram sur Fly, deux apps mobiles) :
 

@@ -165,6 +165,16 @@ async fn serve(pool: PgPool) -> Result<(SocketAddr, Shared)> {
         Limits::default(),
         Some(&settings),
     )
+    .merge(just_ingredients::doors::api::router(
+        pool.clone(),
+        Realm::Production,
+        Limits::default(),
+        Some(&settings),
+    ))
+    .merge(just_ingredients::doors::oauth::app::router(
+        settings.clone(),
+        just_ingredients::config::AppLinksConfig::default(),
+    ))
     .merge(server::router(AuthorizationServer::new(
         pool,
         Realm::Production,
@@ -773,12 +783,25 @@ async fn code_for(
     client: &str,
     callback: &str,
 ) -> Result<String> {
-    let answer = browser
-        .get(&authorize_path(&[
-            ("client_id", Some(client)),
-            ("redirect_uri", Some(callback)),
-        ])?)
-        .await?;
+    code_with(browser, fake, client, callback, &[], &[]).await
+}
+
+/// [`code_for`], with `changes` to the authorization request and `ticks` added to the consent
+/// form.
+async fn code_with(
+    browser: &mut Browser,
+    fake: &Shared,
+    client: &str,
+    callback: &str,
+    changes: &[(&str, Option<&str>)],
+    ticks: &[(&str, &str)],
+) -> Result<String> {
+    let mut all = vec![
+        ("client_id", Some(client)),
+        ("redirect_uri", Some(callback)),
+    ];
+    all.extend_from_slice(changes);
+    let answer = browser.get(&authorize_path(&all)?).await?;
     assert_eq!(answer.status, 303, "{}", answer.body);
     let (_, query) = answer.location()?;
     {
@@ -789,12 +812,9 @@ async fn code_for(
     let state = query.get("state").context("a state")?.clone();
     browser.telegram_answers(&state).await?;
     let form = consent_token(&browser.get(server::CONSENT_PATH).await?.body)?;
-    let answer = browser
-        .post_form(
-            server::CONSENT_PATH,
-            &[("consent", &form), ("decision", "allow")],
-        )
-        .await?;
+    let mut fields = vec![("consent", form.as_str()), ("decision", "allow")];
+    fields.extend_from_slice(ticks);
+    let answer = browser.post_form(server::CONSENT_PATH, &fields).await?;
     let (back, query) = answer.location()?;
     assert_eq!(back, callback);
     query.get("code").cloned().context("a code")
@@ -896,5 +916,195 @@ async fn chatgpt_connects_and_refusals_never_block_a_valid_code(pool: PgPool) ->
         Some("invalid_request")
     );
     assert!(!query.contains_key("state"));
+    Ok(())
+}
+
+/// A `/v1` request with `access_token`: status, `WWW-Authenticate`.
+async fn api(
+    address: SocketAddr,
+    method: reqwest::Method,
+    access_token: &str,
+) -> Result<(u16, Option<String>)> {
+    let response = client()?
+        .request(method, format!("http://{address}/v1/me"))
+        .header("Authorization", format!("Bearer {access_token}"))
+        .send()
+        .await?;
+    let challenge = response
+        .headers()
+        .get("www-authenticate")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    Ok((response.status().as_u16(), challenge))
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres: set DATABASE_URL and run with --include-ignored"]
+async fn the_iphone_app_signs_in_reads_and_deletes_the_account(pool: PgPool) -> Result<()> {
+    init_database_schema(&pool).await?;
+    let (address, fake) = serve(pool.clone()).await?;
+    let mut browser = Browser::new(address);
+    let ios = format!("{}/app/ios.json", origin());
+    let callback = format!("{}/app/callback", origin());
+    let api_resource = format!("{}/v1", origin());
+
+    // The app's document is the pinned client; the link files wait for the apps' identities
+    let document = browser.get("/app/ios.json").await?;
+    assert_eq!(document.status, 200);
+    let document: Value = serde_json::from_str(&document.body)?;
+    assert_eq!(document["client_id"], ios.as_str());
+    assert_eq!(document["redirect_uris"], json!([callback]));
+    for missing in [
+        "/.well-known/apple-app-site-association",
+        "/.well-known/assetlinks.json",
+    ] {
+        assert_eq!(browser.get(missing).await?.status, 404, "{missing}");
+    }
+    let page = browser.get("/app/callback?code=c&state=s").await?;
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains("Ouvrez l'app"), "{}", page.body);
+    assert_eq!(page.header("cache-control"), Some("no-store"));
+    let described = browser
+        .get("/.well-known/oauth-protected-resource/v1")
+        .await?;
+    let described: Value = serde_json::from_str(&described.body)?;
+    assert_eq!(described["resource"], api_resource.as_str());
+
+    // The app cannot ask for the MCP door: sent back to it, refused
+    let answer = browser
+        .get(&authorize_path(&[
+            ("client_id", Some(&ios)),
+            ("redirect_uri", Some(&callback)),
+        ])?)
+        .await?;
+    let (back, query) = answer.location()?;
+    assert_eq!(back, callback);
+    assert_eq!(
+        query.get("error").map(String::as_str),
+        Some("invalid_target")
+    );
+
+    // Its consent page has no writing box and says the account may be deleted; a forged tick
+    // adds no writing
+    let answer = browser
+        .get(&authorize_path(&[
+            ("client_id", Some(&ios)),
+            ("redirect_uri", Some(&callback)),
+            ("resource", Some(&api_resource)),
+        ])?)
+        .await?;
+    let (_, query) = answer.location()?;
+    {
+        let mut shared = fake.lock().unwrap_or_else(PoisonError::into_inner);
+        shared.challenge = query.get("code_challenge").cloned();
+        shared.nonce = query.get("nonce").cloned();
+    }
+    browser
+        .telegram_answers(query.get("state").context("a state")?)
+        .await?;
+    let page = browser.get(server::CONSENT_PATH).await?.body;
+    assert!(!page.contains("name=\"write\""), "{page}");
+    assert!(page.contains("Supprimer votre compte"), "{page}");
+    assert!(page.contains("JustIngredients iPhone"), "{page}");
+    let form = consent_token(&page)?;
+    let answer = browser
+        .post_form(
+            server::CONSENT_PATH,
+            &[("consent", &form), ("decision", "allow"), ("write", "yes")],
+        )
+        .await?;
+    let (back, query) = answer.location()?;
+    assert_eq!(back, callback);
+    let code = query.get("code").context("a code")?;
+    let (status, tokens, _) = token(
+        address,
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", &callback),
+            ("client_id", &ios),
+            ("code_verifier", VERIFIER),
+            ("resource", &api_resource),
+        ],
+    )
+    .await?;
+    assert_eq!(status, 200, "{tokens}");
+    assert_eq!(tokens["scope"], "recipes:read account:delete");
+    let access = tokens["access_token"].as_str().context("an access token")?;
+    let refresh = tokens["refresh_token"]
+        .as_str()
+        .context("a refresh token")?;
+
+    // Its token opens /v1, not /mcp
+    assert_eq!(api(address, reqwest::Method::GET, access).await?.0, 200);
+    assert_eq!(tool_count(address, access).await?.0, 401);
+
+    // An assistant's token does not open /v1, whose 401 says where to sign in
+    let claude_code = code_with(
+        &mut browser,
+        &fake,
+        CLAUDE,
+        CLAUDE_CALLBACK,
+        &[],
+        &[("write", "yes")],
+    )
+    .await?;
+    let (status, claude, _) = token(
+        address,
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", &claude_code),
+            ("redirect_uri", CLAUDE_CALLBACK),
+            ("client_id", CLAUDE),
+            ("code_verifier", VERIFIER),
+        ],
+    )
+    .await?;
+    assert_eq!(status, 200, "{claude}");
+    assert_eq!(claude["scope"], "recipes:read recipes:write");
+    let claude_access = claude["access_token"].as_str().context("an access token")?;
+    let (status, challenge) = api(address, reqwest::Method::GET, claude_access).await?;
+    assert_eq!(status, 401);
+    assert!(
+        challenge
+            .as_deref()
+            .is_some_and(|value| value.contains("/.well-known/oauth-protected-resource/v1")),
+        "{challenge:?}"
+    );
+    // Nor can an assistant exchange its code for the API
+    let claude_code = code_for(&mut browser, &fake, CLAUDE, CLAUDE_CALLBACK).await?;
+    let (status, refused, _) = token(
+        address,
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", &claude_code),
+            ("redirect_uri", CLAUDE_CALLBACK),
+            ("client_id", CLAUDE),
+            ("code_verifier", VERIFIER),
+            ("resource", &api_resource),
+        ],
+    )
+    .await?;
+    assert_eq!(
+        (status, refused["error"].as_str()),
+        (400, Some("invalid_target"))
+    );
+
+    // The app deletes the account: its tokens stop working
+    assert_eq!(api(address, reqwest::Method::DELETE, access).await?.0, 204);
+    assert_eq!(api(address, reqwest::Method::GET, access).await?.0, 401);
+    let (status, answer, _) = token(
+        address,
+        &[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh),
+            ("client_id", &ios),
+        ],
+    )
+    .await?;
+    assert_eq!(
+        (status, answer["error"].as_str()),
+        (400, Some("invalid_grant"))
+    );
     Ok(())
 }

@@ -114,7 +114,8 @@ pub struct Consent {
 /// The user's answer on the consent page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
-    /// Reading, and writing if ticked.
+    /// Reading, writing if ticked (never for an app), deleting the account if the sign-in asked
+    /// for it.
     Allow {
         write: bool,
     },
@@ -310,10 +311,7 @@ pub async fn decide(
     let request = request_of(&row);
     let code = match (decision, row.telegram_id) {
         (Decision::Allow { write }, Some(telegram_id)) => {
-            let mut scopes = vec![tokens::SCOPE_RECIPES_READ.to_string()];
-            if write {
-                scopes.push(tokens::SCOPE_RECIPES_WRITE.to_string());
-            }
+            let scopes = granted_scopes(&request.scopes, write);
             let code = tokens::new_secret("");
             crate::db::insert_oauth_code(
                 &mut tx,
@@ -335,6 +333,23 @@ pub async fn decide(
     };
     tx.commit().await.map_err(anyhow::Error::from)?;
     Ok(Some(Decided { request, code }))
+}
+
+/// The scopes a code grants: reading, writing if the user ticked it, deleting the account if
+/// the sign-in asked for it. A sign-in that asks to delete the account is a mobile app's, which
+/// never writes: no tick (or forged form) adds writing to it.
+fn granted_scopes(asked: &[String], write: bool) -> Vec<String> {
+    let deletes = asked
+        .iter()
+        .any(|scope| scope == tokens::SCOPE_ACCOUNT_DELETE);
+    let mut scopes = vec![tokens::SCOPE_RECIPES_READ.to_string()];
+    if write && !deletes {
+        scopes.push(tokens::SCOPE_RECIPES_WRITE.to_string());
+    }
+    if deletes {
+        scopes.push(tokens::SCOPE_ACCOUNT_DELETE.to_string());
+    }
+    scopes
 }
 
 /// What a client presents to exchange one of our codes.
@@ -599,6 +614,30 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tick_adds_writing_except_to_an_apps_sign_in() {
+        let of = |scopes: &[&str]| scopes.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(
+            granted_scopes(&of(&["recipes:read"]), false),
+            ["recipes:read"]
+        );
+        assert_eq!(
+            granted_scopes(&of(&["recipes:read"]), true),
+            ["recipes:read", "recipes:write"]
+        );
+        assert_eq!(
+            granted_scopes(&of(&["recipes:read", "account:delete"]), true),
+            ["recipes:read", "account:delete"]
+        );
+        assert_eq!(
+            granted_scopes(
+                &of(&["recipes:read", "recipes:write", "account:delete"]),
+                true
+            ),
+            ["recipes:read", "account:delete"]
+        );
+    }
 
     #[test]
     fn a_verifier_has_rfc_7636s_form() {
