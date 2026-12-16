@@ -93,6 +93,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: staging
+    # The smoke tests (smoke-tests.js, package.json) are the server's
+    defaults:
+      run:
+        working-directory: server
     steps:
     - name: Checkout tested commit
       uses: actions/checkout@v7
