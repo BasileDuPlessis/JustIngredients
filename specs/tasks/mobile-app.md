@@ -1,6 +1,6 @@
 # Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
 
-Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 fait dans le code (2026-12-16, release avec M4), M4 à faire.
+Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 faits dans le code (2026-12-16, release ensemble), M5 à faire.
 - 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
   propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
@@ -358,7 +358,7 @@ Fait comme prévu, avec ces précisions :
 Écarté : `GET /v1/convert` (`engine-api.md` §6), dont l'app n'a pas besoin, car la conversion se
 fait sur le téléphone avec `domain`.
 
-**M4 en détail (en cours, 2026-12-16).** Ce que la lecture du code change au plan :
+**M4 en détail (fait dans le code le 2026-12-16, commit `6fcb5af`).** Ce que la lecture du code change au plan :
 - La liste des clients (`doors/oauth/clients.rs`) est figée et ne connaît qu'une ressource
   (`/mcp`). Les ids des clients mobiles dépendent de l'hôte (staging ou prod) : la liste est
   construite depuis l'hôte, avec pour chaque client **sa** ressource et **ses** scopes.
@@ -389,6 +389,14 @@ Le travail, dans l'ordre (un commit par point, tests verts à chaque fois) :
    et `DELETE /v1/me`, les jetons croisés refusés, un assistant qui demande `account:delete`,
    les fichiers `.well-known`.
 7. **Docs** (`oauth.md`, `mcp.md`, `deployment.md` pour les variables) ; release M3 et M4.
+
+Fait comme prévu, avec ces précisions :
+- Les apps reçoivent toujours `recipes:read` et `account:delete`, quoi qu'elles demandent :
+  le moteur reconnaît leur demande à `account:delete` et n'y ajoute jamais l'écriture.
+- Les fichiers `.well-known` des apps et `/app/callback` ne sont servis que si la connexion
+  Telegram est configurée (comme le reste d'OAuth).
+- Les tests de performance (`performance_tests`) échouent sur une base jetable vide : ils
+  supposent un schéma déjà créé. Sans rapport avec M4.
 
 **M2 en détail (code fait le 2026-12-15).** Arborescence du dépôt, à l'image de la cible
 (une base commune, l'app Telegram sur Fly, deux apps mobiles) :

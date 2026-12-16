@@ -79,6 +79,16 @@ any port). An unknown client or redirect gets an error page, never a redirect. N
 Registration (deprecated, and it would let anyone register). The allowlist also removes most of
 the request-forgery risk of fetching documents by URL.
 
+**Since M4 of the mobile app (2026-12-16)**, the list is built for the host
+(`doors/oauth/clients.rs`): each client has one resource and its scopes. The assistants keep
+`/mcp` (`recipes:read`, `recipes:write` if ticked). The iPhone and Android apps
+(`https://<host>/app/ios.json` and `/app/android.json`, served by `doors/oauth/app.rs`, one
+redirect `https://<host>/app/callback`) reach `/v1` with `recipes:read` and `account:delete`,
+never `recipes:write`, even through a forged consent form (`engine::oauth::granted_scopes`). A
+`resource` other than the client's is `invalid_target`; a token for one resource is refused by
+the other door. `/v1` has its own metadata, `/.well-known/oauth-protected-resource/v1`.
+Details: [mobile-app.md](mobile-app.md), « M4 en détail ».
+
 ### The sign-in, step by step
 
 ```
@@ -176,6 +186,10 @@ The database's clock decides every expiry (`now()`), never the app's.
 - In BotFather, for the test bot and the real one: Login Widget → allowed URL
   `https://<app>.fly.dev/oauth/telegram/callback`.
 - `OAUTH_CLIENTS` (the allowlist), with the three clients above by default.
+- For the mobile apps (M4), once their identities exist (M7, M8, M11): `APP_APPLE_IDS`
+  (`TEAMID.bundle.id`, comma separated) for `/.well-known/apple-app-site-association`, and
+  `APP_ANDROID_PACKAGE` with `APP_ANDROID_CERT_SHA256` (both or neither) for
+  `/.well-known/assetlinks.json`. Unset, both files answer 404.
 
 ## 3. Security
 
