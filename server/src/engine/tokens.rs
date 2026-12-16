@@ -24,6 +24,10 @@ pub const SCOPE_RECIPES_READ: &str = "recipes:read";
 /// "lecture et écriture".
 pub const SCOPE_RECIPES_WRITE: &str = "recipes:write";
 
+/// What deletes the owner's account (`DELETE /v1/me`): given to the mobile apps only, never to a
+/// personal key nor an assistant.
+pub const SCOPE_ACCOUNT_DELETE: &str = "account:delete";
+
 /// What a token allows, chosen when it is created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {

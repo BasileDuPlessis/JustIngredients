@@ -75,6 +75,8 @@ pub struct Guard {
     challenge: HeaderValue,
     /// The resource OAuth access tokens must be for; none: they are refused.
     resource: Option<String>,
+    /// Refusals as `application/problem+json` (`/v1`), else as text (`/mcp`).
+    problems: bool,
     per_token: RateLimiter,
     failures: RateLimiter,
     in_flight: Arc<Semaphore>,
@@ -89,6 +91,18 @@ impl Guard {
         limits: Limits,
         oauth: Option<&super::oauth::OAuthSettings>,
     ) -> Arc<Self> {
+        Self::build(pool, realm, door, scope, limits, oauth, false)
+    }
+
+    fn build(
+        pool: PgPool,
+        realm: Realm,
+        door: &'static str,
+        scope: &'static str,
+        limits: Limits,
+        oauth: Option<&super::oauth::OAuthSettings>,
+        problems: bool,
+    ) -> Arc<Self> {
         let challenge = oauth
             .and_then(|oauth| HeaderValue::from_str(&oauth.challenge()).ok())
             .unwrap_or_else(|| HeaderValue::from_static("Bearer"));
@@ -100,11 +114,26 @@ impl Guard {
             scope,
             challenge,
             resource,
+            problems,
             per_token: RateLimiter::new(limits.per_token_per_minute, 60),
             failures: RateLimiter::new(limits.failures_per_address_per_minute, 60),
             in_flight: Arc::new(Semaphore::new(limits.max_in_flight)),
             limits,
         })
+    }
+}
+
+impl Guard {
+    /// [`Guard::new`], its refusals as `application/problem+json` (the `/v1` door).
+    pub fn with_problems(
+        pool: PgPool,
+        realm: Realm,
+        door: &'static str,
+        scope: &'static str,
+        limits: Limits,
+        oauth: Option<&super::oauth::OAuthSettings>,
+    ) -> Arc<Self> {
+        Self::build(pool, realm, door, scope, limits, oauth, true)
     }
 }
 
@@ -145,7 +174,11 @@ async fn pass(
         .is_some_and(|length| length > guard.limits.max_body_bytes)
     {
         return (
-            refusal(StatusCode::PAYLOAD_TOO_LARGE, "Request too large"),
+            guard.refusal(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "too_large",
+                "Request too large",
+            ),
             None,
         );
     }
@@ -155,7 +188,11 @@ async fn pass(
             .is_some_and(|presented| tokens::has_shape(presented, guard.realm.access_prefix()));
     if presented.is_some() && !access_token && !guard.failures.has_room(&address) {
         return (
-            refusal(StatusCode::TOO_MANY_REQUESTS, "Too many failed attempts"),
+            guard.refusal(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "Too many failed attempts",
+            ),
             None,
         );
     }
@@ -174,18 +211,22 @@ async fn pass(
     let authenticated: Authenticated = match checked {
         Ok(Checked::Valid(authenticated)) if authenticated.allows(guard.scope) => authenticated,
         Ok(Checked::Valid(_) | Checked::Known) => {
-            return (unauthorized(&guard.challenge), None);
+            return (guard.unauthorized(), None);
         }
         Ok(Checked::Unknown) => {
             if !access_token {
                 guard.failures.is_allowed(&address);
             }
-            return (unauthorized(&guard.challenge), None);
+            return (guard.unauthorized(), None);
         }
         Err(error) => {
             tracing::warn!(error = %error, door = guard.door, "Could not check a token");
             return (
-                refusal(StatusCode::SERVICE_UNAVAILABLE, "Unavailable"),
+                guard.refusal(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "unavailable",
+                    "Unavailable",
+                ),
                 None,
             );
         }
@@ -196,7 +237,11 @@ async fn pass(
         .is_allowed(&authenticated.credential.to_string())
     {
         return (
-            refusal(StatusCode::TOO_MANY_REQUESTS, "Too many requests"),
+            guard.refusal(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "Too many requests",
+            ),
             credential,
         );
     }
@@ -206,13 +251,19 @@ async fn pass(
     )
     .await;
     let Ok(Ok(_place)) = place else {
-        return (refusal(StatusCode::SERVICE_UNAVAILABLE, "Busy"), credential);
+        return (
+            guard.refusal(StatusCode::SERVICE_UNAVAILABLE, "busy", "Busy"),
+            credential,
+        );
     };
     request.headers_mut().remove(header::AUTHORIZATION);
     request.extensions_mut().insert(authenticated);
     match tokio::time::timeout(guard.limits.timeout, next.run(request)).await {
         Ok(response) => (response, credential),
-        Err(_) => (refusal(StatusCode::GATEWAY_TIMEOUT, "Timeout"), credential),
+        Err(_) => (
+            guard.refusal(StatusCode::GATEWAY_TIMEOUT, "timeout", "Timeout"),
+            credential,
+        ),
     }
 }
 
@@ -236,17 +287,23 @@ fn announced_length(headers: &HeaderMap) -> Option<u64> {
         .ok()
 }
 
-fn refusal(status: StatusCode, text: &'static str) -> Response {
-    (status, text).into_response()
-}
+impl Guard {
+    /// A refusal: `text` for the MCP door, a problem with `code` for `/v1`.
+    fn refusal(&self, status: StatusCode, code: &'static str, text: &'static str) -> Response {
+        if self.problems {
+            super::problem::Problem::new(status, code, text).into_response()
+        } else {
+            (status, text).into_response()
+        }
+    }
 
-fn unauthorized(challenge: &HeaderValue) -> Response {
-    (
-        StatusCode::UNAUTHORIZED,
-        [(header::WWW_AUTHENTICATE, challenge.clone())],
-        "Unauthorized",
-    )
-        .into_response()
+    fn unauthorized(&self) -> Response {
+        let mut response = self.refusal(StatusCode::UNAUTHORIZED, "unauthorized", "Unauthorized");
+        response
+            .headers_mut()
+            .insert(header::WWW_AUTHENTICATE, self.challenge.clone());
+        response
+    }
 }
 
 #[cfg(test)]

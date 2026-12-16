@@ -2,10 +2,12 @@
 //! is served by the public HTTP server (`observability::server::start_with_doors`) behind the
 //! [`guard`]: a valid personal token, and limits that keep the bot's own work safe.
 
+pub mod api;
 pub mod guard;
 pub mod mcp;
 pub mod oauth;
 pub mod photos;
+pub mod problem;
 
 /// The public host of the Fly app (`just-ingredients.fly.dev`): the only `Host` the doors answer
 /// for, and the address `/cle` gives. `None` without an app name (local runs).

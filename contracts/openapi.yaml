@@ -1,0 +1,376 @@
+openapi: 3.1.0
+info:
+  title: JustIngredients API
+  description: 'Read the recipes saved with the JustIngredients Telegram bot, and delete the account. A personal key (`/cle` in the bot) or, for the mobile apps, an OAuth access token, as `Authorization: Bearer`. Errors are `application/problem+json` (RFC 9457) with a stable `code`.'
+  license:
+    name: MIT
+    identifier: MIT
+  version: '1'
+servers:
+- url: https://just-ingredients.fly.dev
+paths:
+  /v1/me:
+    get:
+      tags:
+      - account
+      summary: The owner's language and unit view.
+      operationId: me
+      responses:
+        '200':
+          description: The owner's settings, as the bot keeps them.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - account
+      summary: |-
+        Deletes the account and everything kept for it: recipes, keys, connected apps. Cannot be
+        undone. Writing to the bot again starts a new account.
+      operationId: delete_me
+      responses:
+        '204':
+          description: Deleted (or nothing was left to delete).
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The token does not allow `account:delete`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/recipes:
+    get:
+      tags:
+      - recipes
+      summary: |-
+        The owner's named recipes, in the bot's order (case and accents ignored, numbers by value),
+        100 a page; with `q`, those a search finds.
+      operationId: list
+      parameters:
+      - name: cursor
+        in: query
+        description: '`next_cursor` of the previous page; none for the first.'
+        required: false
+        schema:
+          type: string
+      - name: q
+        in: query
+        description: 'Words to search for, as the bot''s search: one page of results, best first, no cursor.'
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: A page of recipes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipeList'
+        '304':
+          description: Unchanged since the `ETag` given in `If-None-Match`.
+        '400':
+          description: A cursor the server did not give.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /v1/recipes/{id}:
+    get:
+      tags:
+      - recipes
+      summary: One recipe of the owner, its measures in a unit view, maybe scaled.
+      operationId: recipe
+      parameters:
+      - name: id
+        in: path
+        description: The recipe's id.
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: units
+        in: query
+        description: '`recipe`, `weight`, `french` or `us`; the owner''s own view when not given.'
+        required: false
+        schema:
+          type: string
+      - name: lang
+        in: query
+        description: '`fr` or `en`: unit names and decimal separator; the owner''s language when not given.'
+        required: false
+        schema:
+          type: string
+      - name: scale
+        in: query
+        description: |-
+          A factor (`2`, `0.5`, `2/3`, `150 %`), an ingredient's new quantity (`4 oeufs`), dishes
+          (`20x30 → 30x40`) or servings (`de 4 à 6 personnes`).
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The recipe as a card shows it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipeView'
+        '304':
+          description: Unchanged since the `ETag` given in `If-None-Match`.
+        '400':
+          description: A unit view, language or scale refused.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such recipe of the owner's.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+components:
+  schemas:
+    Lang:
+      type: string
+      description: |-
+        The language of the texts the engine composes (unit names: "c. à s." or "tbsp"; decimal
+        comma or point): French or English, the two languages of the bot.
+      enum:
+      - fr
+      - en
+    PageEntry:
+      type: object
+      description: |-
+        A recipe in a [`RecipePage`]: [`RecipeEntry`] and when it last changed (its name, memo,
+        ingredients or linked recipes).
+      required:
+      - id
+      - name
+      - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        memo:
+          type:
+          - string
+          - 'null'
+        name:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    Problem:
+      type: object
+      description: A refused request, as the client reads it.
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      properties:
+        code:
+          type: string
+          description: |-
+            What a client acts on: `unauthorized`, `insufficient_scope`, `not_found`,
+            `invalid_request`, `scale_refused`, `too_large`, `rate_limited`, `busy`, `timeout`,
+            `unavailable`.
+          example: not_found
+        detail:
+          type: string
+          description: What was refused, for a developer (English).
+        status:
+          type: integer
+          format: int32
+          example: 404
+          minimum: 0
+        title:
+          type: string
+          description: The status's reason phrase.
+          example: Not Found
+        type:
+          type: string
+          description: 'Always `about:blank`: the status says what happened.'
+          example: about:blank
+    Profile:
+      type: object
+      description: |-
+        What a door shows of the owner: the language of the texts the engine composes for them, and
+        how their recipe cards show measures.
+      required:
+      - lang
+      - unit_view
+      properties:
+        lang:
+          $ref: '#/components/schemas/Lang'
+        unit_view:
+          type: string
+          description: 'How measures are shown: as in the recipe, by weight, French units (the default), US units.'
+          enum:
+          - recipe
+          - weight
+          - french
+          - us
+    RecipeEntry:
+      type: object
+      description: 'A recipe in a list: its id, its name and, in [`list`], its memo.'
+      required:
+      - id
+      - name
+      properties:
+        id:
+          type: integer
+          format: int64
+        memo:
+          type:
+          - string
+          - 'null'
+        name:
+          type: string
+    RecipeList:
+      type: object
+      description: A page of the owner's recipes.
+      required:
+      - recipes
+      properties:
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: The cursor of the next page; `null` on the last one.
+        recipes:
+          type: array
+          items:
+            $ref: '#/components/schemas/PageEntry'
+    RecipeView:
+      type: object
+      description: One recipe as a card shows it, in a unit view.
+      required:
+      - id
+      - unit_view
+      - ingredients
+      - linked
+      properties:
+        id:
+          type: integer
+          format: int64
+        ingredients:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShownIngredient'
+        linked:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecipeEntry'
+          description: The other recipes of the same photo (UX plan U9), alphabetical.
+        memo:
+          type:
+          - string
+          - 'null'
+        name:
+          type:
+          - string
+          - 'null'
+          description: '`None` for a recipe saved without a name (versions before naming was required).'
+        scale:
+          oneOf:
+          - $ref: '#/components/schemas/ScaleShown'
+            description: |-
+              The quantities shown are scaled (`engine::scaling`): the factor and why. The recipe as
+              saved is in each ingredient's `stored`.
+          - type: 'null'
+        unit_view:
+          type: string
+          description: 'How measures are shown: as in the recipe, by weight, French units (the default), US units.'
+          enum:
+          - recipe
+          - weight
+          - french
+          - us
+    ScaleShown:
+      type: object
+      description: A scale as a view tells it.
+      required:
+      - factor
+      - text
+      properties:
+        factor:
+          type: number
+          format: double
+        text:
+          type: string
+          description: '"× 4/3 (œufs : 3 → 4)".'
+    Shown:
+      type: object
+      description: |-
+        A measure as a card shows it ("180 g", "½ cuil. à café", "2"; empty without quantity nor unit),
+        and whether the view converted it from the saved unit. Text only: there is no numeric
+        converted value.
+      required:
+      - text
+      - converted
+      properties:
+        converted:
+          type: boolean
+        text:
+          type: string
+    ShownIngredient:
+      type: object
+      description: 'An ingredient of a recipe: as saved, and as the unit view shows it.'
+      required:
+      - name
+      - stored
+      - shown
+      properties:
+        name:
+          type: string
+        shown:
+          $ref: '#/components/schemas/Shown'
+        stored:
+          $ref: '#/components/schemas/StoredMeasure'
+    StoredMeasure:
+      type: object
+      description: 'A measure as saved: the quantity and the normalized unit, either missing ("sel").'
+      properties:
+        quantity:
+          type:
+          - number
+          - 'null'
+          format: double
+        unit:
+          type:
+          - string
+          - 'null'
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: A personal key (`ji_…`) or an OAuth access token. Reading needs the scope `recipes:read`; deleting the account, `account:delete`.
+security:
+- bearer: []

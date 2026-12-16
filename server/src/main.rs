@@ -146,6 +146,12 @@ async fn main() -> Result<()> {
         just_ingredients::doors::guard::Limits::default(),
         oauth.as_ref().map(|(settings, _)| settings),
     );
+    // The mobile apps' HTTP API (personal keys until OAuth reaches it, M4)
+    doors = doors.merge(just_ingredients::doors::api::router(
+        (*shared_pool).clone(),
+        realm,
+        just_ingredients::doors::guard::Limits::default(),
+    ));
     if oauth.is_some() {
         tokio::spawn(just_ingredients::doors::oauth::run_purge(
             (*shared_pool).clone(),

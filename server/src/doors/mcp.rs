@@ -240,7 +240,7 @@ impl From<EngineError> for Refusal {
 }
 
 /// Why a scale was refused, for the assistant.
-fn scale_refused(reason: &crate::engine::scaling::ScaleError) -> String {
+pub(crate) fn scale_refused(reason: &crate::engine::scaling::ScaleError) -> String {
     use crate::engine::scaling::ScaleError;
     match reason {
         ScaleError::NotUnderstood => "scale not understood: give a factor (2, 0.5, \"2/3\", \
