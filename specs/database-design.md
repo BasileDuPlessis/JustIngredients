@@ -64,7 +64,7 @@ users (1) ──── (N) recipes (1) ──── (N) ingredients
   id ─────────────────────────────── user_id (FK)
 ```
 
-Note: `recipes.telegram_id` references `users.telegram_id` (foreign key `recipes_telegram_id_fkey`, migration 9; no cascade: users are never deleted, and `save_recipe()` creates the user first); no join table is needed. `ingredients.user_id` is the internal `users.id`.
+Note: `recipes.telegram_id` references `users.telegram_id` (foreign key `recipes_telegram_id_fkey`, migration 9; no cascade: `save_recipe()` creates the user first, and a user is deleted only by `delete_user_and_data()`, which removes their ingredients and recipes first); no join table is needed. `ingredients.user_id` is the internal `users.id`.
 
 ### Data Flow
 1. **User Registration**: `get_or_create_user()` when a recipe is saved or an ingredient is added (not on `/start`); every visit (`record_user_seen()`) also keeps `users.language_code` as Telegram gives it (since 2026-11-05; it was written at first contact only), kept when Telegram gives none: the engine composes texts in it
@@ -210,12 +210,25 @@ CREATE TABLE recipes (
     recipe_name VARCHAR(255),
     created_at TIMESTAMPTZ DEFAULT NOW(),
     content_tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', content)) STORED,
-    note TEXT CONSTRAINT recipes_note_length CHECK (char_length(note) <= 300)  -- migration 10; NULL = no note
+    note TEXT CONSTRAINT recipes_note_length CHECK (char_length(note) <= 300),  -- migration 10; NULL = no note
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()  -- migration 18, kept by triggers
 );
 CREATE INDEX recipes_content_tsv_idx ON recipes USING GIN (content_tsv);
 -- Migration 2: every user-facing query filters by owner, newest first
 CREATE INDEX recipes_telegram_id_created_at_idx ON recipes (telegram_id, created_at DESC, id DESC);
 ```
+
+`updated_at` (migration 18) is when the recipe last changed as the `/v1` API shows it: its row
+(name, memo), an ingredient added, changed or removed, a link made or undone. Triggers keep it
+(`recipes_updated_at`, `ingredients_touch_recipe`, `recipe_links_touch_recipes`), so every write
+counts whichever code makes it; an `UPDATE` that sets `updated_at` itself keeps its value. The
+mobile app refreshes the cached recipes whose `updated_at` moved.
+
+**Deleting an account** (`delete_user_and_data()`, `DELETE /v1/me`): one transaction deletes the
+user's ingredients and recipes (links cascade), `chat_messages` and `dialogues` of their private
+chat, `user_photo_days`, `photo_imports`, `oauth_requests`, then the `users` row (`api_tokens`,
+`events`, `oauth_grants`, `oauth_tokens`, `oauth_codes` cascade). `usage_days` has no user and
+stays. The bot's messages already in the Telegram chat are not deleted.
 
 ### Ingredients Table
 ```sql

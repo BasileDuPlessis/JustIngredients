@@ -1,6 +1,6 @@
 # Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
 
-Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 en cours.
+Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 fait dans le code (2026-12-16, release avec M4), M4 à faire.
 - 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
   propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
@@ -288,7 +288,7 @@ Encore ouvertes (à demander avant M11) :
   `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
   l'instant (2026-12-15).
 
-**M3 en détail (plan du 2026-12-16).** Ce que la lecture du code change au plan :
+**M3 en détail (fait dans le code le 2026-12-16).** Ce que la lecture du code change au plan :
 - **Aucune suppression de compte n'existe** : ni le bot ni le moteur ne suppriment un utilisateur
   (`database-design.md` : « users are never deleted »), et `recipes.telegram_id` et
   `ingredients.user_id` n'ont pas de `ON DELETE CASCADE`. `DELETE /v1/me` est donc neuf.
@@ -338,6 +338,22 @@ Le travail, dans l'ordre (un commit par point, tests verts à chaque fois) :
      lien.
 6. **Docs** : `database-design.md` (migration 18, suppression), `engine-api.md` §6, `mcp.md`
    (le scope). La release attend M4 (« M3 et M4 ensemble »).
+
+Fait comme prévu, avec ces précisions :
+- Les types du moteur (`RecipeView`, `PageEntry`, `Profile`…) portent leur schéma
+  (`utoipa::ToSchema`) : le contrat décrit ce qui est vraiment envoyé, sans DTO en double.
+  `UnitView` vient de `domain`, qui ne dépend pas d'utoipa : son schéma est construit depuis
+  `UnitView::ALL` (`recipes::unit_view_schema`).
+- Le guard a une option `with_problems` : sur `/v1`, ses refus (401, 413, 429, 503, 504) sont
+  aussi en `problem+json`. `/mcp` garde ses refus en texte. Les codes stables sont `unauthorized`,
+  `insufficient_scope`, `not_found`, `invalid_request`, `scale_refused`, `too_large`,
+  `rate_limited`, `busy`, `timeout` et `unavailable`.
+- La version du document est `"1"`, pas celle du paquet : une release ne change pas le contrat.
+- `Cache-Control: private, no-cache` sur les réponses avec `ETag`.
+- Les messages déjà envoyés par le bot dans le chat Telegram restent après `DELETE /v1/me` (le
+  bot ne peut plus supprimer ceux de plus de 48 h).
+- Les tests : `tests/api_tests.rs` (7), `engine_tests` (suppression, pages), `db_tests`
+  (triggers).
 
 Écarté : `GET /v1/convert` (`engine-api.md` §6), dont l'app n'a pas besoin, car la conversion se
 fait sur le téléphone avec `domain`.

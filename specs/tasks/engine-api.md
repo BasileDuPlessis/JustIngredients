@@ -136,6 +136,11 @@ Telegram stays the way in: a user creates a personal token in the bot.
 
 ## 6. HTTP API `/v1` (tranche 1b, after MCP)
 
+**Built in M3 of the mobile app** (2026-12-16, `specs/tasks/mobile-app.md`, « M3 en détail »):
+`src/doors/api.rs`, contract `contracts/openapi.yaml`. It differs from the design below: no
+`/v1/convert` (the app converts with `domain`), a keyset cursor on `/v1/recipes` from the start,
+`DELETE /v1/me` (scope `account:delete`, mobile apps only). The original design:
+
 The same engine and tokens, for tools that are not assistants: `GET /v1/me`,
 `GET /v1/recipes` (all names, or `?q=` for search), `GET /v1/recipes/{id}?units=&lang=`,
 `GET /v1/convert`. JSON, errors as `application/problem+json` (RFC 9457), OpenAPI at
