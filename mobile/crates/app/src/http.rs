@@ -2,7 +2,7 @@
 //!
 //! On a 401 the core renews the token once (`refresh_token`, rotated by the server), then sends
 //! the refused requests again. A second 401, or a refused renewal, ends the session. The retries
-//! on 429, 503 and network errors are the executor's (`effects`, M6), not the core's.
+//! (429 and 503; network errors for reads only) are the executor's (`effects`), not the core's.
 
 use crux_core::{Command, render::render};
 use crux_http::{Method, http::HeaderValue};

@@ -1,6 +1,6 @@
 # Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
 
-Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 en production (v48, 2026-12-17), M5 fait dans le code (2026-12-17), M6 à faire.
+Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 en production (v48, 2026-12-17), M5 et M6 faits dans le code (2026-12-17), M7 à faire.
 - 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
   propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
@@ -292,6 +292,40 @@ Encore ouvertes (à demander avant M11) :
 - BoltFFI (`deployment_target` non transmis à cargo) : brouillon
   `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
   l'instant (2026-12-15).
+
+**M6 en détail (fait dans le code le 2026-12-17).** `effects` et le routeur de `shared`, testés
+sur Linux sans réseau (`cargo test -p effects -p shared` : 29 + 3 tests, boucle locale et fichiers
+temporaires). Ce que l'écriture a fixé :
+- **Les exécutants ne connaissent pas Crux** : une opération et un rappel `done`, appelé une fois,
+  depuis un fil d'arrière-plan, jamais dans l'appel qui a demandé l'effet. Le routeur
+  (`shared/src/router.rs`, hors FFI, donc testable) relie `done` au cœur (`ResolveSink`), sous
+  `catch_unwind`. Une tâche qui panique répond quand même (erreur réseau, `Failed`, pas d'octets) :
+  le cœur ne reste jamais en attente.
+- **HTTP** (reqwest, rustls) : 10 s par essai, pas de redirection suivie, `https://` seulement
+  (sauf la fonctionnalité `dev-http` de `shared`, qui l'active aussi dans le cœur). Deux nouveaux
+  essais, attente aléatoire 0,5–1 s puis 1–2 s : sur 429 et 503 pour toute méthode (`Retry-After`
+  suivi s'il fait au plus 5 s, sinon rendu au cœur, « occupé ») ; sur erreur réseau ou délai
+  dépassé **pour `GET` seulement** : un renouvellement de jeton arrivé au serveur a fait tourner le
+  jeton de renouvellement, et une suppression de compte ne se rejoue pas.
+- **Cache** (rusqlite, `cache.sqlite3`) : un fil possède la connexion et prend les opérations dans
+  une file, donc dans l'ordre demandé. Migrations numérotées par `PRAGMA user_version`. Recettes
+  et réglages en JSON. Un fichier illisible, ou écrit par une app plus récente, est effacé et
+  refait ; à défaut, cache en mémoire pour la session. Une ligne qui ne se décode plus compte
+  comme absente.
+- **Random** : `getrandom`, au plus 1024 octets ; rien en cas d'échec (le cœur refuse alors la
+  connexion).
+- **FFI** : `CoreFfi::new(shell, data_dir)`. Le natif donne un dossier propre à l'app, hors
+  sauvegarde (iOS : Application Support exclu de la sauvegarde ; Android : `noBackupFilesDir`) ;
+  vide, le cache reste en mémoire. `process_effects` peut être appelé depuis n'importe quel fil :
+  le natif repasse sur le fil graphique.
+- **À faire à M7 (Android)** : le `rustls` de reqwest 0.13 vérifie les certificats avec
+  `rustls-platform-verifier`, qui demande sur Android une initialisation JNI
+  (`rustls_platform_verifier::android::init_hosted` avec le `Context`) et sa bibliothèque Maven.
+  Sans elle, chaque requête échoue (panique interceptée, « hors ligne »). Autre option : les
+  racines `webpki-roots` sur Android seulement.
+- **Tailles** : `libshared.so` non strippé passe de 14,8 Mo (M0) à 17,3 Mo (arm64) avec reqwest,
+  rustls (aws-lc-rs) et SQLite ; la taille livrée se mesure à M7. Les deux constructions (Android,
+  iOS) passent.
 
 **M5 en détail (fait dans le code le 2026-12-17).** Le cœur `mobile/crates/app`, 42 tests sans
 réseau (`cargo test -p app`), contrat compris. Ce que la lecture du code a changé au plan :

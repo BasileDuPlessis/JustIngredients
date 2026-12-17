@@ -1,95 +1,39 @@
-//! The FFI surface (BoltFFI) and the effect router.
+//! The FFI surface (BoltFFI).
 //!
-//! The surface stays tiny: send an event, resolve an effect, read the view, all as bincode
-//! bytes whose Swift and Kotlin types are generated (`codegen`). No panic crosses it.
-//! Routes: `Render`, `SecureStore`, `Browser`, `KeepAwake` → the native shell; `Http`, `Cache`
-//! and `Random` → `effects` (M6).
+//! It stays tiny: send an event, resolve an effect, read the view, all as bincode bytes whose
+//! Swift and Kotlin types are generated (`codegen`). No panic crosses it. The routing of the
+//! effects is in `router.rs`.
 
-use std::{
-    panic::{AssertUnwindSafe, catch_unwind},
-    sync::{Arc, Weak},
-};
+use std::{path::PathBuf, sync::Arc};
 
-use crux_core::{
-    Core,
-    bridge::{BincodeFfiFormat, EffectId},
-    effects::{EffectRouter, Routes, routes::Serialized},
-    macros::effect,
-    render::RenderOperation,
-};
+use crux_core::bridge::EffectId;
 
-use app::{BrowserOperation, KeepAwakeOperation, SecureStoreOperation};
-
-use crate::JustIngredients;
-
-/// The effects that reach the shell, with the indices of `app::Effect` (bincode): the first
-/// four variants of both enums must stay the same.
-#[effect(facet_typegen)]
-pub enum Effect {
-    Render(RenderOperation),
-    SecureStore(SecureStoreOperation),
-    Browser(BrowserOperation),
-    KeepAwake(KeepAwakeOperation),
-}
+use crate::router::{self, Options, Router, guarded};
 
 /// Implemented by the shell.
 #[boltffi::export]
 pub trait CruxShell: Send + Sync {
-    /// Serialized `Requests`. May be called on any thread, also from inside `update`.
+    /// Serialized `Requests`. Called on any thread: the shell's own, inside `update` or
+    /// `resolve`, or one of the Rust executors' (an answer from the network or the cache).
     fn process_effects(&self, bytes: Vec<u8>);
-}
-
-#[derive(Clone)]
-struct EffectRoutes {
-    serialized: Arc<Serialized<JustIngredients, Self, BincodeFfiFormat>>,
-}
-
-impl Routes<JustIngredients> for EffectRoutes {
-    fn new(router: Weak<EffectRouter<JustIngredients, Self>>) -> Self {
-        Self {
-            serialized: Arc::new(Serialized::new(router)),
-        }
-    }
 }
 
 /// One per app process: created at launch, released when the app closes.
 #[boltffi::export]
 pub struct CoreFfi {
-    router: Arc<EffectRouter<JustIngredients, EffectRoutes>>,
-}
-
-/// A panic in the core must not cross the FFI. After a caught panic the Crux core is poisoned
-/// (M0, ADR 1): the shell has to create a new `CoreFfi`.
-fn guarded<T>(what: &str, fallback: T, f: impl FnOnce() -> T) -> T {
-    catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
-        tracing::error!(what, "panic caught at the FFI boundary");
-        fallback
-    })
+    router: Arc<Router>,
 }
 
 #[boltffi::export]
 #[allow(clippy::needless_pass_by_value)]
 impl CoreFfi {
-    pub fn new(shell: Arc<dyn CruxShell>) -> Self {
+    /// `data_dir`: the app's own directory, not backed up, for the cache (iOS: Application
+    /// Support marked excluded from backup; Android: `noBackupFilesDir`). Empty: in memory.
+    pub fn new(shell: Arc<dyn CruxShell>, data_dir: String) -> Self {
         crate::logging::init();
-        let router = EffectRouter::new(Core::new(), move |routes: EffectRoutes| {
-            move |effect| {
-                let to_shell = match effect {
-                    app::Effect::Render(req) => Effect::Render(req),
-                    app::Effect::SecureStore(req) => Effect::SecureStore(req),
-                    app::Effect::Browser(req) => Effect::Browser(req),
-                    app::Effect::KeepAwake(req) => Effect::KeepAwake(req),
-                    // The Rust executors come with M6: until then these stay unanswered
-                    app::Effect::Http(_) | app::Effect::Cache(_) | app::Effect::Random(_) => {
-                        tracing::warn!("effect not routed before M6");
-                        return;
-                    }
-                };
-                match routes.serialized.serialize(to_shell) {
-                    Ok(bytes) => shell.process_effects(bytes),
-                    Err(e) => tracing::error!(error = %e, "effect serialize failed"),
-                }
-            }
+        let data_dir = (!data_dir.is_empty()).then(|| PathBuf::from(data_dir));
+        let router = router::new(Options::new(data_dir), move |bytes| {
+            shell.process_effects(bytes);
         });
         Self { router }
     }

@@ -36,8 +36,10 @@ tracing-oslog = "=0.3.0"
 paranoid-android = "=0.2.2"
 # Rust-side effect executors (M6)
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "http2"] }
-tokio = { version = "=1.54.1", features = ["rt", "sync", "time"] }
+tokio = { version = "=1.54.1", features = ["rt", "net", "sync", "time"] }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
+# The `Random` effect: the system's secure generator
+getrandom = "=0.3.4"
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

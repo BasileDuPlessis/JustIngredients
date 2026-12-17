@@ -5,8 +5,8 @@ Plan: `../specs/tasks/mobile-app.md`. Decisions: `docs/adr/`. Rules for agents: 
 
 ```text
 crates/app       the Crux core: events, effects, models, views; no I/O, builds for wasm32
-crates/effects   Rust executors: HTTP (reqwest), cache (rusqlite)            (M6)
-crates/shared    BoltFFI bridge, effect router, Swift/Kotlin type generator (codegen)
+crates/effects   Rust executors: HTTP (reqwest), cache (rusqlite), random bytes
+crates/shared    effect router, BoltFFI bridge, Swift/Kotlin type generator (codegen)
 apps/ios         SwiftUI app                                                 (M8)
 apps/android     Compose app                                                 (M7)
 scripts/         bindings and library builds
