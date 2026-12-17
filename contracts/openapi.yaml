@@ -274,9 +274,16 @@ components:
       required:
       - id
       - unit_view
+      - english_recipe
       - ingredients
       - linked
       properties:
+        english_recipe:
+          type: boolean
+          description: |-
+            Whether the recipe is written in English: the `recipe` view then names its units in
+            English ("2 tbsp", saved as `tbsp` like "2 cuil. à soupe"). With `stored`, what a client
+            needs to show the recipe in any view itself (the mobile apps, offline).
         id:
           type: integer
           format: int64

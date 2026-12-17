@@ -56,6 +56,10 @@ pub struct RecipeView {
     pub note: Option<String>,
     #[schema(schema_with = unit_view_schema)]
     pub unit_view: UnitView,
+    /// Whether the recipe is written in English: the `recipe` view then names its units in
+    /// English ("2 tbsp", saved as `tbsp` like "2 cuil. à soupe"). With `stored`, what a client
+    /// needs to show the recipe in any view itself (the mobile apps, offline).
+    pub english_recipe: bool,
     pub ingredients: Vec<ShownIngredient>,
     /// The other recipes of the same photo (UX plan U9), alphabetical.
     pub linked: Vec<RecipeEntry>,
@@ -391,41 +395,15 @@ pub fn build_view(
         .ingredients
         .iter()
         .map(|ingredient| {
-            let show = |quantity: Option<f64>| {
-                unit_view::show_measure(
-                    quantity,
-                    ingredient.unit.as_deref(),
-                    &ingredient.name,
-                    view,
-                    lang.is_french(),
-                    read.english_recipe,
-                )
-            };
-            let measure = match (ingredient.quantity, factor) {
-                (Some(quantity), Some(factor)) if quantity > 0.0 => {
-                    // A view that converts rounds the exact scaled value itself, metric ones
-                    // included; otherwise the scaled value is rounded in its own unit, as a cook
-                    // would
-                    let converted = unit_view::show_computed_measure(
-                        Some(quantity * factor),
-                        ingredient.unit.as_deref(),
-                        &ingredient.name,
-                        view,
-                        lang.is_french(),
-                        read.english_recipe,
-                    );
-                    if converted.converted {
-                        converted
-                    } else {
-                        show(Some(super::scaling::scaled(
-                            quantity,
-                            ingredient.unit.as_deref(),
-                            factor,
-                        )))
-                    }
-                }
-                _ => show(ingredient.quantity),
-            };
+            let measure = unit_view::show_card_measure(
+                ingredient.quantity,
+                ingredient.unit.as_deref(),
+                &ingredient.name,
+                view,
+                lang.is_french(),
+                read.english_recipe,
+                factor,
+            );
             ShownIngredient {
                 name: ingredient.name.clone(),
                 stored: StoredMeasure {
@@ -444,6 +422,7 @@ pub fn build_view(
         name: read.name.map(str::to_string),
         note: read.note.map(str::to_string),
         unit_view: view,
+        english_recipe: read.english_recipe,
         ingredients,
         linked: read.linked.to_vec(),
         scale: scale

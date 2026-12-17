@@ -87,6 +87,47 @@ pub fn show_computed_measure(
     show(quantity, unit, name, view, french, english_recipe, true)
 }
 
+/// The measure of a saved ingredient as a card shows it in `view`, its quantity times `factor`
+/// if any (a scaled card). A view that converts rounds the exact scaled value itself, metric
+/// ones included; otherwise the scaled value is rounded in its own unit, as a cook would
+/// ([`crate::scaling::scaled`]). Written once for the server's cards and the phone's.
+#[allow(clippy::too_many_arguments)]
+pub fn show_card_measure(
+    quantity: Option<f64>,
+    unit: Option<&str>,
+    name: &str,
+    view: UnitView,
+    french: bool,
+    english_recipe: bool,
+    factor: Option<f64>,
+) -> ShownMeasure {
+    match (quantity, factor) {
+        (Some(quantity), Some(factor)) if quantity > 0.0 => {
+            let converted = show_computed_measure(
+                Some(quantity * factor),
+                unit,
+                name,
+                view,
+                french,
+                english_recipe,
+            );
+            if converted.converted {
+                converted
+            } else {
+                show_measure(
+                    Some(crate::scaling::scaled(quantity, unit, factor)),
+                    unit,
+                    name,
+                    view,
+                    french,
+                    english_recipe,
+                )
+            }
+        }
+        _ => show_measure(quantity, unit, name, view, french, english_recipe),
+    }
+}
+
 fn show(
     quantity: Option<f64>,
     unit: Option<&str>,

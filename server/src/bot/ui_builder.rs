@@ -1023,6 +1023,7 @@ mod tests {
             name: Some("Tarte".to_string()),
             note: Some("Four 180 °C".to_string()),
             unit_view: crate::unit_view::UnitView::Recipe,
+            english_recipe: false,
             ingredients: Vec::new(),
             linked: Vec::new(),
             scale: None,
