@@ -34,6 +34,11 @@ tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["registry", "std"] }
 tracing-oslog = "=0.3.0"
 paranoid-android = "=0.2.2"
+# Android: reqwest's rustls checks certificates with the system, set up through JNI
+# (crates/shared/src/android.rs). Same versions as reqwest pulls; its Kotlin part is a Gradle
+# dependency whose version follows Cargo.lock (apps/android/app/build.gradle.kts).
+jni = "=0.22.5"
+rustls-platform-verifier = "=0.7.1"
 # Rust-side effect executors (M6)
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "http2"] }
 tokio = { version = "=1.54.1", features = ["rt", "net", "sync", "time"] }

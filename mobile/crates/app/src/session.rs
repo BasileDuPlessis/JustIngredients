@@ -156,6 +156,8 @@ pub(crate) fn signed_in(model: &mut Model, reply: Reply) -> Command<Effect, Even
         Reply::Refused { status, .. } if status == 429 || status >= 500 => {
             return sign_in_failed(model, Notice::Busy);
         }
+        // The code is single-use and may have reached the server: the person starts again.
+        Reply::Offline => return sign_in_failed(model, Notice::NoNetwork),
         _ => None,
     };
     let Some(api::TokenAnswer {

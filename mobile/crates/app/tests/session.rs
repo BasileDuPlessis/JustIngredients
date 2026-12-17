@@ -127,6 +127,37 @@ fn a_callback_of_another_attempt_is_refused() -> TestResult {
 }
 
 #[test]
+fn a_code_traded_without_network_says_so() -> TestResult {
+    let mut shell = Shell::launched(None, Cached::default())?;
+    shell.send(Event::SignIn);
+    let mut random = shell.take_random()?;
+    shell.answer(&mut random, vec![4; 48])?;
+    let mut browser = shell.take_browser()?;
+    let url = crux_http::Url::parse(&browser.operation.url)?;
+    let state = url
+        .query_pairs()
+        .find(|(key, _)| key == "state")
+        .map(|(_, value)| value.into_owned())
+        .ok_or("no state")?;
+    shell.answer(
+        &mut browser,
+        BrowserOutput::Callback(format!(
+            "{SERVER}/app/callback?code=c1&state={state}&iss=https%3A%2F%2Fji.example"
+        )),
+    )?;
+    let mut token = shell.take_http("POST", &format!("{SERVER}/oauth/token"))?;
+    shell.answer(&mut token, offline())?;
+    let view = shell.view();
+    assert_eq!(view.screen, Screen::SignIn);
+    assert!(!view.sign_in.busy);
+    assert_eq!(
+        view.sign_in.message.as_deref(),
+        Some("Pas de réseau. Réessayez une fois connecté.")
+    );
+    Ok(())
+}
+
+#[test]
 fn closing_the_browser_just_stops_waiting() -> TestResult {
     let mut shell = Shell::launched(None, Cached::default())?;
     shell.send(Event::SignIn);
