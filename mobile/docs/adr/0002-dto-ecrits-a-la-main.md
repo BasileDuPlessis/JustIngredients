@@ -55,3 +55,15 @@ plan.
   erreurs : c'est une tâche de M3.
 - Le §6 du plan est à corriger : DTO dans `app`, et `effects` ne contient que l'exécution
   (reqwest, rusqlite, retry, jeton).
+
+## Mise en œuvre (M5, 2026-12-17)
+
+- Le contrat est `contracts/openapi.yaml` à la racine (pas `mobile/contracts/`).
+- `utoipa` n'y écrit pas d'exemples de réponse. Le test (`crates/app/tests/contract.rs`) les
+  fabrique à partir des schémas : pour chaque réponse, un corps avec toutes les propriétés et
+  un corps avec les seules propriétés requises, que les DTO doivent lire tous les deux. Le
+  premier attrape un nom ou un type mal lu, le second un champ exigé par l'app que le serveur
+  peut omettre. Les valeurs des énumérations (`Lang`, `unit_view`) doivent toutes être connues
+  de l'app. Essayé à la main : renommer un champ d'un DTO fait échouer le test.
+- DTO dans `crates/app/src/api.rs` ; ils ne lisent de la fiche que le contenu enregistré
+  (`stored`, `english_recipe`) : le téléphone calcule lui-même la vue d'unités et l'échelle.

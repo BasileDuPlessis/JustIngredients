@@ -1,6 +1,6 @@
 # Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
 
-Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 faits dans le code (2026-12-16, release ensemble), M5 à faire.
+Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 en production (v48, 2026-12-17), M5 fait dans le code (2026-12-17), M6 à faire.
 - 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
   propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
@@ -148,8 +148,8 @@ vers Rust, c'est-à-dire notre cas.
 | Crate | Contenu | Dépend de |
 |---|---|---|
 | `domain` | `Recipe`, `Ingredient`, `Measure`, `UnitView`, `ScaleFactor`, conversion, échelle, découpage en parties, erreurs métier ; pur, compile en `wasm32` ; partagé avec le serveur | serde, thiserror, regex |
-| `app` | le cœur Crux : DTO de `/v1` (ADR 2), `Event`, `Effect` (`Render`, `Http`, `Cache`, `SecureStore`, `Browser`, `KeepAwake`), `Model`, `ViewModel` par écran, `update`, `view` ; aucune entrée-sortie ; testé sans réseau | domain, crux_core, crux_http |
-| `effects` | les exécutants Rust branchés sur le routeur : `Http` (reqwest, jeton porteur, renouvellement sur 401, timeout 10 s, 2 nouvelles tentatives avec attente aléatoire sur 429/503 et erreurs réseau), `Cache` (rusqlite, migrations numérotées) | app, reqwest, tokio, rusqlite |
+| `app` | le cœur Crux : DTO de `/v1` (ADR 2), `Event`, `Effect` (`Render`, `SecureStore`, `Browser`, `KeepAwake` au natif ; `Http`, `Cache`, `Random` en Rust), `Model`, `ViewModel` par écran, `update`, `view`, la session OAuth (PKCE, jeton porteur, renouvellement sur 401) ; aucune entrée-sortie ; testé sans réseau | domain, crux_core, crux_http, sha2, base64, form_urlencoded |
+| `effects` | les exécutants Rust branchés sur le routeur : `Http` (reqwest, timeout 10 s, 2 nouvelles tentatives avec attente aléatoire sur 429/503 et erreurs réseau), `Cache` (rusqlite, migrations numérotées), `Random` (générateur du système) | app, reqwest, tokio, rusqlite |
 | `shared` | le pont exporté par BoltFFI, le routeur d'effets, la génération des types Swift et Kotlin (`codegen`) | app, effects, boltffi |
 
 Les DTO sont écrits à la main (quatre routes) et un test de contrat les confronte aux exemples
@@ -285,11 +285,54 @@ Encore ouvertes (à demander avant M11) :
   correctif 0.20.x). Le 2026-12-17, Stuart Harris (mainteneur) corrige nos remarques dans un commit, approuve et
   fusionne #731 ; #730 est fermée. Il annonce `crux_http` 0.20.1 (correctif) et 0.21.0-rc0, pas
   encore sur crates.io ce jour-là. Quand 0.20.1 sort : passer `crux_http` de `=0.20.0` à
-  `=0.20.1` dans `mobile/Cargo.toml` et retirer la vérification des URL du cœur. En attendant, le cœur vérifie
-  les URL avant `Http`.
+  `=0.20.1` dans `mobile/Cargo.toml`. Depuis M5, le cœur passe par `Http::request(method, Url)`,
+  qui ne panique pas : plus rien à retirer.
+- Deux cas trouvés à M5 (`header` qui panique, `body_form` qui encode mal une liste de paires) :
+  contournés, décrits dans l'ADR 3, rien de publié.
 - BoltFFI (`deployment_target` non transmis à cargo) : brouillon
   `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
   l'instant (2026-12-15).
+
+**M5 en détail (fait dans le code le 2026-12-17).** Le cœur `mobile/crates/app`, 42 tests sans
+réseau (`cargo test -p app`), contrat compris. Ce que la lecture du code a changé au plan :
+- **La fiche hors ligne demandait deux choses au serveur** (commit `a12ead6`, additif, release
+  serveur à venir avec la prochaine) : la règle des mesures des fiches, scalées ou non, passe de
+  `engine::recipes::build_view` à `domain::unit_view::show_card_measure` (une seule
+  implémentation), et `RecipeView` dit `english_recipe` (la vue « recette » nomme ses unités dans
+  la langue de la recette, que le texte de la photo seul permet de savoir). Le téléphone ne lit
+  que `stored` et calcule la vue et l'échelle lui-même ; face à un serveur plus ancien, il devine
+  la langue par les noms d'ingrédients.
+- **La session est dans le cœur, pas dans `effects`** : jetons dans le modèle, gardés par
+  `SecureStore` (Keychain, Keystore) ; sur un 401, un seul renouvellement pour toutes les requêtes
+  refusées, renvoyées ensuite avec le nouveau jeton ; un renouvellement refusé ou un second 401
+  termine la session (« reconnectez-vous ») ; sans réseau, on reste connecté hors ligne. PKCE et
+  `state` sont faits dans le cœur à partir d'un effet `Random` (exécuté en Rust à M6) ; `iss` est
+  vérifié au retour (RFC 9207). Tout se teste ainsi sans réseau.
+- **Effets** : au natif `Render`, `SecureStore`, `Browser` (URL d'autorisation, retour sur
+  `/app/callback`), `KeepAwake` ; en Rust `Http`, `Cache`, `Random`. Les quatre premiers gardent
+  les mêmes indices dans l'enum FFI de `shared` (bincode). Jusqu'à M6, `shared` laisse les trois
+  derniers sans réponse (journalisé).
+- **Le cache (contrat de M6, `ops.rs`)** : opérations typées (`Load`, `SaveProfile`,
+  `SaveSettings`, `SaveList`, `LoadRecipe`, `SaveRecipe`, `DeleteRecipe`, `Clear`),
+  **exécutées dans l'ordre demandé** : une nouvelle connexion envoie `Clear` avant toute écriture
+  du nouveau compte. `SaveList` retire les fiches qui ne sont plus dans la liste.
+- **Écrans** (`view.rs`) : `Screen` (démarrage, connexion, recettes), la liste (recherche filtrée
+  sur le téléphone pendant la frappe, envoyée au serveur à la validation, sur le téléphone hors
+  ligne), une **pile** de fiches au-dessus de la liste (une recette liée s'ouvre par-dessus, au
+  même facteur, comme dans le bot), les réglages (langue des mesures et vue par défaut, choix du
+  téléphone ou du compte ; écran allumé ; déconnexion ; suppression du compte avec confirmation).
+  Les textes d'état et d'erreur sont en français ou en anglais selon la langue du téléphone
+  (`texts.rs`) ; les libellés fixes restent aux apps (M9).
+- **Réglages locaux** : `/v1` n'a pas d'écriture du profil ; les choix faits sur le téléphone
+  restent sur le téléphone (`Settings`), le compte donne la valeur par défaut.
+- **Déconnexion** : jetons et cache effacés. Pas de révocation côté serveur (pas de point de
+  révocation) : les jetons expirent seuls, `/cle` les révoque.
+- **Configuration** : l'app donne au démarrage l'origine du serveur (prod ou staging), la
+  plateforme et la langue du téléphone. `https://` seulement, sauf la fonctionnalité `dev-http`
+  (builds de développement).
+- **Deux défauts de `crux_http` contournés** (ADR 3) : `header` panique sur une valeur invalide,
+  `body_form` encode mal une liste de paires (corps du jeton écrit avec `form_urlencoded`).
+- Test de contrat : fabriqué depuis les schémas, faute d'exemples dans le contrat (ADR 2).
 
 **M3 en détail (fait dans le code le 2026-12-16).** Ce que la lecture du code change au plan :
 - **Aucune suppression de compte n'existe** : ni le bot ni le moteur ne suppriment un utilisateur

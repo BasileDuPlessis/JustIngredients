@@ -85,3 +85,26 @@ notre propre correctif : on peut la prendre dès sa sortie, après les tests de 
   les mainteneurs acceptent l'issue (`CONTRIBUTING.md` de Crux).
 - Pas de CLA ni de DCO chez Crux ; contributions sous le compte `BasileDuPlessis`, validées par
   le propriétaire.
+
+Depuis M5 (2026-12-17), le cœur n'appelle plus `Http::get(url)` : il construit l'`Url` lui-même
+et passe par `Http::request(method, url)`, qui ne relit pas le texte. Le cas est donc évité sans
+attendre `crux_http` 0.20.1.
+
+## Cas trouvés pendant M5 (non publiés)
+
+Rien n'est publié sans l'accord du propriétaire sur le texte exact. Recherche dans les issues
+et PR de Crux à faire avant tout brouillon.
+
+1. **`RequestBuilder::header` panique** sur une valeur d'en-tête invalide
+   (`HeaderValue::from_str(..).expect("invalid header value")`, `crux_http` 0.20.0,
+   `command.rs`), documenté dans sa section `# Panics`. Une valeur venue du réseau (un `ETag`)
+   ou du stockage (un jeton) pourrait le déclencher.
+   Contournement : `mobile/crates/app/src/http.rs`, `header_value`, vérifie chaque valeur avec
+   `HeaderValue::from_str` avant l'appel.
+2. **`body_form` encode mal une liste de paires** : `&[(String, String)]` devient
+   `0[0]=grant_type&0[1]=refresh_token…`, et les valeurs ne sont pas échappées
+   (`https://…` tel quel). Le point de jeton OAuth refuserait ce corps.
+   Contournement : le corps est écrit avec `form_urlencoded` (`http.rs`, `post_token`) ;
+   le test `signing_in_goes_through_the_browser_and_saves_the_tokens` vérifie le formulaire.
+   À confirmer avant d'en parler en amont : comportement voulu ou non pour une liste de paires
+   (une structure `Serialize` passerait peut-être).
