@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sign_in_intro">Vos recettes, enregistrées avec le bot Telegram.</string>
+    <string name="sign_in_button">Se connecter avec Telegram</string>
+    <string name="recipes_title">Recettes</string>
+    <string name="search_hint">Rechercher</string>
+    <string name="settings">Réglages</string>
+    <string name="back">Retour</string>
+    <string name="units_label">Unités</string>
+    <string name="units_recipe">Recette</string>
+    <string name="units_weight">Grammes</string>
+    <string name="units_french">Françaises</string>
+    <string name="units_us">US</string>
+    <string name="scale_label">Échelle</string>
+    <string name="scale_hint">x2, 4 oeufs, d24 -> d28</string>
+    <string name="ingredients">Ingrédients</string>
+    <string name="converted">converti</string>
+    <string name="linked">Recettes liées</string>
+    <string name="keep_awake">Garder l’écran allumé</string>
+    <string name="lang_label">Langue des mesures</string>
+    <string name="lang_fr">Français</string>
+    <string name="lang_en">Anglais</string>
+    <string name="from_account">Celle de mon compte</string>
+    <string name="default_units_label">Unités d’une recette ouverte</string>
+    <string name="sign_out">Se déconnecter</string>
+    <string name="delete_account">Supprimer mon compte</string>
+    <string name="delete_title">Supprimer le compte ?</string>
+    <string name="delete_text">Vos recettes sont supprimées du serveur, pour le bot aussi. C’est définitif.</string>
+    <string name="delete_confirm">Supprimer</string>
+    <string name="cancel">Annuler</string>
+    <string name="loading">Chargement</string>
+</resources>

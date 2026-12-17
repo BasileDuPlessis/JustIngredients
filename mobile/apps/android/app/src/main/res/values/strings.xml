@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The fixed labels of the screens. States and errors come from the core, already translated. -->
+<resources>
+    <string name="app_name" translatable="false">JustIngredients</string>
+    <string name="sign_in_intro">Your recipes, saved with the Telegram bot.</string>
+    <string name="sign_in_button">Sign in with Telegram</string>
+    <string name="recipes_title">Recipes</string>
+    <string name="search_hint">Search</string>
+    <string name="settings">Settings</string>
+    <string name="back">Back</string>
+    <string name="units_label">Units</string>
+    <string name="units_recipe">Recipe</string>
+    <string name="units_weight">Grams</string>
+    <string name="units_french">French</string>
+    <string name="units_us">US</string>
+    <string name="scale_label">Scale</string>
+    <string name="scale_hint">x2, 4 eggs, d24 -> d28</string>
+    <string name="ingredients">Ingredients</string>
+    <string name="converted">converted</string>
+    <string name="linked">Linked recipes</string>
+    <string name="keep_awake">Keep the screen on</string>
+    <string name="lang_label">Language of measures</string>
+    <string name="lang_fr">French</string>
+    <string name="lang_en">English</string>
+    <string name="from_account">From my account</string>
+    <string name="default_units_label">Units of a newly opened recipe</string>
+    <string name="sign_out">Sign out</string>
+    <string name="delete_account">Delete my account</string>
+    <string name="delete_title">Delete the account?</string>
+    <string name="delete_text">Your recipes are deleted from the server, for the bot too. This cannot be undone.</string>
+    <string name="delete_confirm">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="loading">Loading</string>
+</resources>

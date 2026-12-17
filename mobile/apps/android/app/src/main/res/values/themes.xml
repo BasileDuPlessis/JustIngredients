@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window before Compose draws; Compose has its own colours (ui/Theme.kt, M9). -->
+    <style name="Theme.JustIngredients" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

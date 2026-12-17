@@ -8,7 +8,7 @@ crates/app       the Crux core: events, effects, models, views; no I/O, builds f
 crates/effects   Rust executors: HTTP (reqwest), cache (rusqlite), random bytes
 crates/shared    effect router, BoltFFI bridge, Swift/Kotlin type generator (codegen)
 apps/ios         SwiftUI app                                                 (M8)
-apps/android     Compose app                                                 (M7)
+apps/android     Compose app: :core (the Rust library, generated) and :app
 scripts/         bindings and library builds
 ```
 
@@ -27,7 +27,12 @@ cargo check -p app --target wasm32-unknown-unknown
 ./scripts/generate-bindings.sh [swift|kotlin|all]
 ./scripts/build-android.sh                   # jniLibs (arm64-v8a, x86_64), checks 16 KB pages
 ./scripts/build-ios.sh                       # XCFramework + Swift package (macOS)
+(cd apps/android && ./gradlew installDebug)  # the app, debug build → staging
 ```
+
+Without Telegram (the Mac cannot reach it): `scripts/fake-server.py`, a fake `/v1` over plain
+HTTP; its header says how to sign in on the emulator. It needs `build-android.sh --dev-http`
+and `./gradlew installDebug -Pserver=http://10.0.2.2:8787`; rebuild without `--dev-http` after.
 
 Everything under `apps/*/generated/` is generated: never edited, never committed.
 Android needs JDK 17, the SDK and NDK r27d (`scripts/env.sh` holds the Mac paths).

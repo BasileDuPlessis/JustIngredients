@@ -123,3 +123,15 @@ jobs:
     # .so per ABI + Kotlin bindings and types; fails unless every .so has 16 KB pages
     - name: Build the Android libraries
       run: ./scripts/build-android.sh
+
+    - name: Setup Java
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: '17'
+
+    # Debug and release (R8 with the keep rules of core/consumer-rules.pro). A class stripped
+    # by R8 that Rust looks up by name only fails at run time: try the release APK on a phone.
+    - name: Build the app (debug and release)
+      working-directory: mobile/apps/android
+      run: ./gradlew --no-daemon assembleDebug assembleRelease

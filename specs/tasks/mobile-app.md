@@ -1,6 +1,6 @@
 # Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
 
-Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 en production (v48, 2026-12-17), M5 et M6 faits dans le code (2026-12-17), M7 à faire.
+Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 en production (v48, 2026-12-17), M5, M6 et M7 faits dans le code (2026-12-17), M8 à faire.
 - 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
   propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
@@ -292,6 +292,50 @@ Encore ouvertes (à demander avant M11) :
 - BoltFFI (`deployment_target` non transmis à cargo) : brouillon
   `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
   l'instant (2026-12-15).
+
+**M7 en détail (fait dans le code le 2026-12-17).** L'app Android `mobile/apps/android` : un
+module `:core` (la bibliothèque Rust et les types générés, depuis `generated/`) et `:app`
+(Compose, Material 3). Essayée sur l'émulateur : contre la production (build release, R8) pour le
+TLS, contre `scripts/fake-server.py` pour les écrans connectés. Ce que l'écriture a fixé :
+- **TLS** : `rustls-platform-verifier` (le magasin de certificats du système), initialisé par
+  `Tls.init(context)` dans `Application.onCreate`, avant le cœur. C'est une fonction JNI simple
+  dans `shared/src/android.rs` (BoltFFI ne transporte pas d'objet JVM), sous le `catch_unwind`
+  de `jni`. Sa partie Kotlin (`org.rustls:rustls-platform-verifier`) vient du dépôt Maven des
+  mainteneurs sur GitHub, limité à ce groupe ; sa version est lue dans `Cargo.lock`. Écarté :
+  `webpki-roots` (racines figées dans l'app, sans les CA du système).
+- **Journaux** : seuls `app`, `effects` et `shared` journalisent sous `warn` (debug en build de
+  dev, info en release). Sans filtre, hyper et h2 écrivaient chaque trame dans Logcat.
+- **Coquille** (`Core.kt`) : les lots d'effets sont toujours repostés sur le fil graphique.
+  `SecureStore` : clé AES-GCM du Keystore, fichier `session.bin` dans `noBackupFilesDir`, sur un
+  seul fil (l'ordre demandé) ; un fichier illisible est effacé, la personne se reconnecte.
+  `KeepAwake` : `FLAG_KEEP_SCREEN_ON`. Sauvegarde désactivée (`allowBackup=false` et règles
+  Android 12+).
+- **Connexion** : Custom Tabs, retour par App Link sur `https://{hôte}/app/callback`
+  (`autoVerify`, activité `singleTask`). Un onglet fermé sans retour répond `Cancelled` au
+  `onResume` suivant ; l'onglet ne compte comme ouvert qu'après la pause de l'activité.
+- **Cœur** : un code échangé sans réseau dit « Pas de réseau » (avant : « La connexion n'a pas
+  abouti »), test `a_code_traded_without_network_says_so`.
+- **Identité** : `applicationId` `com.justingredients.app` (à confirmer avant M11 : il ne
+  change plus une fois sur Play). Debug → staging, release → production ; `-Pserver=` pointe le
+  debug sur le faux serveur (bibliothèque construite avec `build-android.sh --dev-http`).
+- **Navigation** : la pile des recettes est celle du cœur (retour = `LeaveRecipe`) ; seul
+  l'écran des réglages est un état de la coquille.
+- **Textes** : les libellés fixes sont des ressources (`values`, `values-fr`), les états
+  viennent du cœur. Thème : Material 3, sombre, couleurs du téléphone sur Android 12+ (M9 pour
+  les jetons).
+- **Tailles** : APK release 16 Mo pour deux ABI ; `libshared.so` arm64 strippé 6,9 Mo,
+  `classes.dex` 2,3 Mo.
+- **CI** : le job `android` construit aussi l'app (debug et release).
+
+Reste, hors de portée de l'émulateur :
+- **App Links sur le staging** : `APP_ANDROID_PACKAGE=com.justingredients.app` et
+  `APP_ANDROID_CERT_SHA256` = l'empreinte de la clé debug du Mac (`keytool -list -v -keystore
+  ~/.android/debug.keystore`). Sans elles, le retour de connexion s'ouvre dans l'onglet (page
+  « retournez dans l'app ») au lieu de l'app. En production : la clé d'envoi, à M11.
+- **TalkBack** : libellés, titres, régions annoncées et contrôles fusionnés sont posés ; le
+  parcours à la voix se fait sur un vrai téléphone à M10, avec la vraie connexion Telegram.
+- La langue du téléphone est lue au lancement (`Start`) : un changement de langue pendant que
+  l'app tourne n'est pas suivi (M9).
 
 **M6 en détail (fait dans le code le 2026-12-17).** `effects` et le routeur de `shared`, testés
 sur Linux sans réseau (`cargo test -p effects -p shared` : 29 + 3 tests, boucle locale et fichiers

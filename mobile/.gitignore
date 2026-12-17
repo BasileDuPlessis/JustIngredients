@@ -7,3 +7,10 @@ apps/android/generated/
 
 # An app: its lockfile is committed (the root .gitignore ignores Cargo.lock)
 !Cargo.lock
+
+# Gradle (apps/android)
+apps/android/.gradle/
+apps/android/.kotlin/
+apps/android/build/
+apps/android/*/build/
+apps/android/local.properties

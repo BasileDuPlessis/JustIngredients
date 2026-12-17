@@ -2,6 +2,7 @@
 # The Android libraries: one .so per ABI (arm64-v8a, x86_64) with the Kotlin bindings and
 # types, in apps/android/generated/ for the `:core` module (M7). Checks the 16 KB page
 # alignment that Google Play requires (ADR 1).
+# --dev-http: also accepts an http:// server (scripts/fake-server.py); never for a release.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,12 +14,18 @@ if [ ! -d "${ANDROID_NDK_HOME:-}" ]; then
     echo "❌ ANDROID_NDK_HOME is not an NDK directory: '${ANDROID_NDK_HOME:-}'" >&2
     exit 1
 fi
+pack_args=(--release --deny-skipped)
+case "${1:-}" in
+    "") ;;
+    --dev-http) pack_args+=(--cargo-arg=--features=dev-http) ;;
+    *) echo "Usage: $0 [--dev-http]" >&2; exit 2 ;;
+esac
 rustup target add aarch64-linux-android x86_64-linux-android > /dev/null
 
 ./scripts/check-boltffi.sh
 cargo run --quiet -p shared --bin codegen --features codegen -- \
     -l kotlin -o apps/android/generated
-(cd crates/shared && boltffi pack android --release --deny-skipped)
+(cd crates/shared && boltffi pack android "${pack_args[@]}")
 
 readelf=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -name llvm-readelf | head -1)
 if [ -z "$readelf" ]; then
