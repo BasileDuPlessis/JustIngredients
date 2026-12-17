@@ -2,7 +2,8 @@
 //!
 //! The surface stays tiny: send an event, resolve an effect, read the view, all as bincode
 //! bytes whose Swift and Kotlin types are generated (`codegen`). No panic crosses it.
-//! Routes: `Render` → the native shell; `Http` and `Cache` → `effects` (M6).
+//! Routes: `Render`, `SecureStore`, `Browser`, `KeepAwake` → the native shell; `Http`, `Cache`
+//! and `Random` → `effects` (M6).
 
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
@@ -17,12 +18,18 @@ use crux_core::{
     render::RenderOperation,
 };
 
+use app::{BrowserOperation, KeepAwakeOperation, SecureStoreOperation};
+
 use crate::JustIngredients;
 
-/// The effects that reach the shell, with the indices of `app::Effect` (bincode).
+/// The effects that reach the shell, with the indices of `app::Effect` (bincode): the first
+/// four variants of both enums must stay the same.
 #[effect(facet_typegen)]
 pub enum Effect {
     Render(RenderOperation),
+    SecureStore(SecureStoreOperation),
+    Browser(BrowserOperation),
+    KeepAwake(KeepAwakeOperation),
 }
 
 /// Implemented by the shell.
@@ -66,12 +73,21 @@ impl CoreFfi {
     pub fn new(shell: Arc<dyn CruxShell>) -> Self {
         crate::logging::init();
         let router = EffectRouter::new(Core::new(), move |routes: EffectRoutes| {
-            move |effect| match effect {
-                app::Effect::Render(req) => {
-                    match routes.serialized.serialize(Effect::Render(req)) {
-                        Ok(bytes) => shell.process_effects(bytes),
-                        Err(e) => tracing::error!(error = %e, "render serialize failed"),
+            move |effect| {
+                let to_shell = match effect {
+                    app::Effect::Render(req) => Effect::Render(req),
+                    app::Effect::SecureStore(req) => Effect::SecureStore(req),
+                    app::Effect::Browser(req) => Effect::Browser(req),
+                    app::Effect::KeepAwake(req) => Effect::KeepAwake(req),
+                    // The Rust executors come with M6: until then these stay unanswered
+                    app::Effect::Http(_) | app::Effect::Cache(_) | app::Effect::Random(_) => {
+                        tracing::warn!("effect not routed before M6");
+                        return;
                     }
+                };
+                match routes.serialized.serialize(to_shell) {
+                    Ok(bytes) => shell.process_effects(bytes),
+                    Err(e) => tracing::error!(error = %e, "effect serialize failed"),
                 }
             }
         });

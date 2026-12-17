@@ -1,40 +1,125 @@
-//! The Crux core (plan §6). It does no I/O: it asks for effects, which the router of `shared`
-//! sends to a Rust executor (`effects`) or to the native shell.
+//! The Crux core (plan §6, M5). It does no I/O: it asks for effects, which the router of
+//! `shared` sends to a Rust executor (`effects`) or to the native shell.
 //!
-//! M1 skeleton: one event and one effect, enough to run the whole chain (bridge, generated
-//! types, Android and iOS packages). The screens come with M5.
+//! Four screens: sign-in, the list (with its search), a recipe (unit views and scaling,
+//! computed here with `domain`, so also offline), the settings (with sign-out and account
+//! deletion). The shells draw the `ViewModel`, send `Event`s and run their effects; they hold
+//! no logic.
 
-use crux_core::{
-    App, Command,
-    macros::effect,
-    render::{RenderOperation, render},
-};
+pub mod api;
+pub mod auth;
+mod http;
+mod list;
+pub mod model;
+pub mod ops;
+mod recipe;
+mod session;
+pub mod texts;
+pub mod view;
+
+use crux_core::{App, Command, macros::effect, render::RenderOperation};
+use crux_http::protocol::HttpRequest;
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 
+pub use auth::{Platform, Session};
+pub use model::{Call, Model, Sent};
+pub use ops::{
+    BrowserOperation, BrowserOutput, CacheOperation, CacheOutput, Cached, CachedIngredient,
+    CachedRecipe, Entry, KeepAwakeOperation, Lang, Profile, RandomOperation, SecureStoreOperation,
+    SecureStoreOutput, Settings, Units,
+};
+pub use view::ViewModel;
+
+use api::Reply;
+
+/// What the shell gives at launch.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub enum Event {
-    /// Sent by the shell once the core is created.
-    Start,
+pub struct StartConfig {
+    /// The server's origin: "<https://just-ingredients.fly.dev>" (staging: its own host).
+    pub server: String,
+    pub platform: Platform,
+    /// The phone's locale ("fr-FR", "en-US"): the language of the texts.
+    pub locale: String,
 }
 
-// `Render` must stay the first variant: the FFI enum of `shared` lists only the effects that
-// reach the shell, and bincode encodes the variant index.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[repr(C)]
+pub enum Event {
+    // From the shell
+    /// Once, when the core is created.
+    Start(StartConfig),
+    /// The app comes back to the foreground: the list is refreshed.
+    Resume,
+    SignIn,
+    SignOut,
+    AskDeleteAccount,
+    CancelDeleteAccount,
+    ConfirmDeleteAccount,
+    /// Pull to refresh.
+    Refresh,
+    /// The search field changed: filters the list on the phone at once.
+    SetQuery(String),
+    /// The search was submitted: asks the server, best results first.
+    Search,
+    /// Opens a recipe of the list, or a linked one (at the scale of the open recipe).
+    OpenRecipe(i64),
+    /// Back from the recipe on top.
+    LeaveRecipe,
+    /// The unit view of the recipe on top.
+    SetUnits(Units),
+    /// "x2", "4 oeufs", "d24 -> d28", "4 à 6 personnes"; empty: not scaled.
+    SetScale(String),
+    SetKeepAwake(bool),
+    /// The language of measures; `None` follows the account.
+    SetLang(Option<Lang>),
+    /// The unit view of newly opened recipes; `None` follows the account.
+    SetDefaultUnits(Option<Units>),
+
+    // Answers to effects, never sent by the shell
+    #[serde(skip)]
+    #[facet(skip)]
+    SessionRead(SecureStoreOutput),
+    #[serde(skip)]
+    #[facet(skip)]
+    CacheRead(CacheOutput),
+    #[serde(skip)]
+    #[facet(skip)]
+    RandomGiven(Vec<u8>),
+    #[serde(skip)]
+    #[facet(skip)]
+    BrowserBack(BrowserOutput),
+    #[serde(skip)]
+    #[facet(skip)]
+    SignedIn(#[facet(opaque)] Reply),
+    #[serde(skip)]
+    #[facet(skip)]
+    Renewed(#[facet(opaque)] Reply),
+    #[serde(skip)]
+    #[facet(skip)]
+    Answered(#[facet(opaque)] Sent, #[facet(opaque)] Reply),
+    #[serde(skip)]
+    #[facet(skip)]
+    RecipeRead(u64, CacheOutput),
+    /// A write that needs no follow-up (cache, secure store); a failure is logged.
+    #[serde(skip)]
+    #[facet(skip)]
+    Written(bool),
+}
+
+// The effects that reach the shell come first, in the order of the FFI enum of `shared`
+// (bincode encodes the variant index): Render, SecureStore, Browser, KeepAwake. Then those run
+// in Rust (`effects`, M6): Http, Cache, Random.
 #[effect(facet_typegen)]
 #[derive(Debug)]
 pub enum Effect {
     Render(RenderOperation),
-}
-
-#[derive(Debug, Default)]
-pub struct Model {
-    started: bool,
-}
-
-#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
-pub struct ViewModel {
-    pub started: bool,
+    SecureStore(SecureStoreOperation),
+    Browser(BrowserOperation),
+    KeepAwake(KeepAwakeOperation),
+    Http(HttpRequest),
+    Cache(CacheOperation),
+    Random(RandomOperation),
 }
 
 #[derive(Default)]
@@ -48,33 +133,40 @@ impl App for JustIngredients {
 
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         match event {
-            Event::Start => {
-                model.started = true;
-                render()
+            Event::Start(config) => session::start(model, &config),
+            Event::Resume | Event::Refresh => list::refresh(model),
+            Event::SignIn => session::sign_in(model),
+            Event::SignOut => session::sign_out(model, None),
+            Event::AskDeleteAccount => session::ask_delete(model, true),
+            Event::CancelDeleteAccount => session::ask_delete(model, false),
+            Event::ConfirmDeleteAccount => session::delete_account(model),
+            Event::SetQuery(query) => list::set_query(model, query),
+            Event::Search => list::search(model),
+            Event::OpenRecipe(id) => recipe::open(model, id),
+            Event::LeaveRecipe => recipe::leave(model),
+            Event::SetUnits(units) => recipe::set_units(model, units),
+            Event::SetScale(text) => recipe::set_scale(model, &text),
+            Event::SetKeepAwake(on) => recipe::keep_awake(model, on),
+            Event::SetLang(lang) => session::set_lang(model, lang),
+            Event::SetDefaultUnits(units) => session::set_default_units(model, units),
+            Event::SessionRead(output) => session::session_read(model, output),
+            Event::CacheRead(output) => session::cache_read(model, output),
+            Event::RandomGiven(bytes) => session::random_given(model, &bytes),
+            Event::BrowserBack(output) => session::browser_back(model, output),
+            Event::SignedIn(reply) => session::signed_in(model, reply),
+            Event::Renewed(reply) => http::renewed(model, reply),
+            Event::Answered(sent, reply) => http::answered(model, sent, reply),
+            Event::RecipeRead(key, output) => recipe::cache_read(model, key, output),
+            Event::Written(ok) => {
+                if !ok {
+                    tracing::warn!("a write to the phone's storage failed");
+                }
+                Command::done()
             }
         }
     }
 
     fn view(&self, model: &Model) -> ViewModel {
-        ViewModel {
-            started: model.started,
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crux_core::Core;
-
-    #[test]
-    fn start_renders_the_started_view() {
-        let core: Core<JustIngredients> = Core::new();
-        assert!(!core.view().started);
-
-        let effects = core.process_event(Event::Start);
-
-        assert!(matches!(effects.as_slice(), [Effect::Render(_)]));
-        assert!(core.view().started);
+        view::view(model)
     }
 }

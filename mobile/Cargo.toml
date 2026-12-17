@@ -24,6 +24,11 @@ crux_http = "=0.20.0"
 facet = "=0.46.5"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# PKCE (RFC 7636) in the core: SHA-256 of the verifier, base64url without padding
+sha2 = "=0.10.9"
+base64 = "=0.22.1"
+# The token endpoint's forms: crux_http's `body_form` encodes a list of pairs as `0[0]=…`
+form_urlencoded = "=1.2.3"
 thiserror = "=2.0.20"
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["registry", "std"] }
