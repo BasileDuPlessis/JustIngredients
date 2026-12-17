@@ -282,7 +282,10 @@ Encore ouvertes (à demander avant M11) :
   portage 0.20 dans `crux-0.20`, sur le fork `BasileDuPlessis/crux`) : **notre PR n'est pas
   ouverte**. Commentaire posté sur #731 le 2026-12-16 (`drafts/pr-731-comment.md` : allows
   `missing_panics_doc` restés, test sur le texte de l'erreur, ligne de CHANGELOG, question d'un
-  correctif 0.20.x). Pas encore de revue des mainteneurs. En attendant une release, le cœur vérifie
+  correctif 0.20.x). Le 2026-12-17, Stuart Harris (mainteneur) corrige nos remarques dans un commit, approuve et
+  fusionne #731 ; #730 est fermée. Il annonce `crux_http` 0.20.1 (correctif) et 0.21.0-rc0, pas
+  encore sur crates.io ce jour-là. Quand 0.20.1 sort : passer `crux_http` de `=0.20.0` à
+  `=0.20.1` dans `mobile/Cargo.toml` et retirer la vérification des URL du cœur. En attendant, le cœur vérifie
   les URL avant `Http`.
 - BoltFFI (`deployment_target` non transmis à cargo) : brouillon
   `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
