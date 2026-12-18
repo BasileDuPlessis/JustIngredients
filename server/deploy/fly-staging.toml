@@ -19,6 +19,11 @@ kill_timeout = '45s'
   LOG_FORMAT = 'json'
   RUST_LOG = 'info,sqlx=warn'
   METRICS_BIND_ALL_INTERFACES = 'true'
+  # App Links of the Android debug build (mobile/apps/android): /.well-known/assetlinks.json.
+  # Not secrets, the file is public. The fingerprint is the debug key of the owner's Mac
+  # (keytool -list -v -keystore ~/.android/debug.keystore); add others, comma separated.
+  APP_ANDROID_PACKAGE = 'com.justingredients.app'
+  APP_ANDROID_CERT_SHA256 = '7E:74:65:9C:28:99:CC:F0:38:26:65:40:AA:8E:E8:12:7B:2D:4B:F8:2F:D5:1B:21:78:E4:65:37:29:50:6C:44'
 
 # Fly reads the bot's metrics on this port every 15 s, over its private network, and shows them
 # on fly-metrics.net (specs/tasks/observability.md). It is not a service: not public.
