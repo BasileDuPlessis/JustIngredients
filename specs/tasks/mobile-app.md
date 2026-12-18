@@ -1,6 +1,6 @@
 # Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
 
-Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 en production (v48, 2026-12-17), M5, M6 et M7 faits dans le code (2026-12-17), M8 à faire.
+Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 en production (v48, 2026-12-17), M5, M6 et M7 faits dans le code (2026-12-17), M8 fait dans le code (2026-12-18), M9 à faire.
 - 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
   propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
@@ -292,6 +292,62 @@ Encore ouvertes (à demander avant M11) :
 - BoltFFI (`deployment_target` non transmis à cargo) : brouillon
   `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
   l'instant (2026-12-15).
+
+**M8 en détail (fait dans le code le 2026-12-18).** L'app iOS `mobile/apps/ios` : un projet
+XcodeGen (`project.yml` ; le `.xcodeproj` est généré, jamais commité) qui consomme les deux
+paquets Swift locaux de `generated/` (`Shared` : la bibliothèque et son FFI ; `App` : les types du
+cœur). SwiftUI, iOS 17.4 au minimum. Essayée sur le simulateur contre `scripts/fake-server.py`,
+par un test d'interface (`scripts/test-ios-ui.sh`). Ce que l'écriture a fixé :
+- **Coquille** (`Core.swift`) : `@Observable`, sur le fil principal. Les lots d'effets sont
+  toujours repostés sur la file principale (un `ShellBridge` tient le cœur en référence faible).
+  Différence avec Android : la vue est relue juste après chaque `update` et `resolve`, pas
+  seulement au `Render` suivant. Sans cela, une liaison SwiftUI (l'alerte de suppression, la pile
+  de navigation) revoit pendant un tour l'état qu'elle vient de quitter.
+- **SecureStore** : un élément du Trousseau (`kSecClassGenericPassword`),
+  `AfterFirstUnlockThisDeviceOnly` (ni sauvegarde restaurée ailleurs, ni Trousseau iCloud), sur
+  une seule file. Le Trousseau refuse une app non signée (-34018) : sur le simulateur, l'app est
+  signée pour tourner localement, sans équipe. `KeepAwake` : `isIdleTimerDisabled`. Données :
+  Application Support/core, exclu de la sauvegarde.
+- **Connexion** : `webAuthenticationSession.authenticate` (SwiftUI) avec un retour
+  `.https(host:path:)` sur `/app/callback` (d'où iOS 17.4), session partagée avec Safari (la
+  connexion Telegram déjà faite resservira). iOS demande d'abord « JustIngredients souhaite
+  utiliser … pour se connecter ». Fermer la feuille répond `Cancelled`. Droits : `applinks` et
+  `webcredentials` sur l'hôte du serveur. En debug seulement, un retour `http://` (faux serveur)
+  passe par le schéma `jidev` : le faux `/oauth/authorize` y redirige directement, la connexion
+  se fait sans geste manuel, en session éphémère (iOS signale le http comme déprécié dans
+  ASWebAuthenticationSession).
+- **Identité** : bundle id `com.justingredients.app` (comme Android, à confirmer avant M11).
+  Debug → staging, Release → production ; `xcodebuild SERVER=http://127.0.0.1:8787` pointe le
+  debug sur le faux serveur (bibliothèque construite avec `build-ios.sh --dev-http`).
+  `DEVELOPMENT_TEAM` vide jusqu'au compte Apple (M11).
+- **Navigation** : `NavigationStack` dont le chemin est tiré de la pile du cœur ; un retour
+  (bouton ou glissement) envoie un `LeaveRecipe` par recette quittée. Les réglages sont un état
+  de la coquille, poussés sur la même pile.
+- **Textes** : catalogue `Localizable.xcstrings` (anglais en source, français), mêmes libellés
+  qu'Android. « French » est aussi une langue : la vue d'unités a sa clé `units.french`
+  (« Françaises »).
+- **VoiceOver** : titres de section, ligne d'ingrédient en un seul élément (« converti » en
+  valeur), messages du cœur annoncés (`AccessibilityNotification.Announcement`), tailles de
+  texte dynamiques (mesure au-dessus du nom quand la ligne ne tient plus). Le test a trouvé un
+  champ d'échelle sans nom (le texte d'exemple n'en est pas un) : il est nommé par son libellé.
+- **Construction** : `build-ios.sh` vide `generated/` avant de construire (une ancienne
+  disposition de boltffi y avait laissé une deuxième copie des bindings). Simulateur arm64
+  seulement (`EXCLUDED_ARCHS` x86_64), comme la bibliothèque.
+- **Test d'interface** (`JustIngredientsUITests`) : connexion, liste, fiche (échelle x2, vue US),
+  recette liée, retours, réglages, déconnexion ; une minute environ. Contre le faux serveur, la
+  feuille est éphémère (debug seulement) : pas de demande du système, rien à toucher dans
+  SpringBoard.
+- **Taille** : l'app release pour appareils (arm64) fait 11 Mo, presque tout l'exécutable
+  (la bibliothèque Rust liée statiquement).
+- **CI** : job `ios` (macOS, poussées sur `main` seulement) : bibliothèque, app debug pour le
+  simulateur et release pour les appareils, sans signature. Le test d'interface reste sur le Mac.
+
+Reste, hors de portée du simulateur :
+- **Universal Links** : `APP_APPLE_IDS` (`TEAMID.com.justingredients.app`) sur le staging puis la
+  production, une fois le compte Apple ouvert, **avant** le premier build TestFlight (le CDN
+  d'Apple garde le 404 en cache). Sans lui, le retour `https` n'aboutit pas.
+- **VoiceOver** à la voix et la vraie connexion Telegram : sur un vrai iPhone, à M10.
+- Icône, couleurs et thème : M9.
 
 **M7 en détail (fait dans le code le 2026-12-17).** L'app Android `mobile/apps/android` : un
 module `:core` (la bibliothèque Rust et les types générés, depuis `generated/`) et `:app`
