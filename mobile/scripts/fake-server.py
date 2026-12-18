@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """A fake JustIngredients server for trying the apps without Telegram (development only).
 
-Serves what the core asks for: POST /oauth/token (any code), GET and DELETE /v1/me,
-GET /v1/recipes (?q= filters by name), GET /v1/recipes/{id}. Plain HTTP, so the library must
+Serves what the core asks for: GET /oauth/authorize (signs in at once), POST /oauth/token
+(any code), GET and DELETE /v1/me, GET /v1/recipes (?q= filters by name), GET /v1/recipes/{id}. Plain HTTP, so the library must
 be built with `dev-http` (build-android.sh --dev-http). No real data, nothing stored.
 
 Android emulator:
@@ -12,12 +12,18 @@ then tap « Se connecter » (the tab cannot load the fake page) and, while the t
 the callback with the `state` of the authorize URL (`adb logcat | grep -o 'state=[^&]*'`):
     adb shell am start -n com.justingredients.app/.MainActivity -a android.intent.action.VIEW \
       -d "'http://10.0.2.2:8787/app/callback?code=x&state=STATE&iss=http%3A%2F%2F10.0.2.2%3A8787'"
+
+iOS simulator (the debug build turns an http:// callback into the `jidev` scheme, which
+ASWebAuthenticationSession catches: /oauth/authorize redirects there, no manual step):
+    python3 -I scripts/fake-server.py
+    ./scripts/build-ios.sh --dev-http
+    ./scripts/run-ios-sim.sh http://127.0.0.1:8787
 """
 
 import json
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 RECIPES = {
     1: {
@@ -104,7 +110,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
-        if url.path == "/v1/me":
+        if url.path == "/oauth/authorize":
+            # The iOS debug build waits for jidev://callback (a browser cannot come back to an
+            # http:// Universal Link); Android's tab shows this redirect as an error page.
+            state = parse_qs(url.query).get("state", [""])[0]
+            issuer = quote(f"http://{self.headers.get('Host', '127.0.0.1')}", safe="")
+            self.send_response(302)
+            self.send_header("Location", f"jidev://callback?code=fake&state={quote(state, safe='')}&iss={issuer}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif url.path == "/v1/me":
             self.send_json(200, {"lang": "fr", "unit_view": "french"})
         elif url.path == "/v1/recipes":
             query = parse_qs(url.query).get("q", [""])[0].lower()

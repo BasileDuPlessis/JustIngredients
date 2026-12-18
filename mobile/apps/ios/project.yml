@@ -1,0 +1,101 @@
+# The Xcode project, written by XcodeGen (`xcodegen generate`, run by scripts/build-ios-app.sh).
+# JustIngredients.xcodeproj is generated, never committed. The two local Swift packages come
+# from scripts/build-ios.sh: generated/Shared (the Rust library and its FFI) and generated/App
+# (the core's types, Crux typegen).
+name: JustIngredients
+options:
+  deploymentTarget:
+    # 17.4: ASWebAuthenticationSession with an https callback (a Universal Link to /app/callback).
+    iOS: "17.4"
+  developmentLanguage: en
+  createIntermediateGroups: true
+packages:
+  Shared:
+    path: generated/Shared
+  App:
+    path: generated/App
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # Empty until the Apple developer account exists (M11): APP_APPLE_IDS on the server is
+    # "TEAMID.com.justingredients.app". `xcodebuild DEVELOPMENT_TEAM=…` sets it meanwhile.
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    # The Rust library is arm64 only (crates/shared/boltffi.toml): no Intel simulator.
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+targets:
+  JustIngredients:
+    type: application
+    platform: iOS
+    sources:
+      - path: JustIngredients
+    dependencies:
+      - package: Shared
+      - package: App
+    info:
+      path: JustIngredients/Info.plist
+      properties:
+        CFBundleDisplayName: JustIngredients
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, fr]
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations:
+          [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # Only the system's HTTPS (rustls with the platform verifier): exempt (M11 checks it).
+        ITSAppUsesNonExemptEncryption: false
+        # Read by JustIngredientsApp; `xcodebuild SERVER=http://127.0.0.1:8787` for the fake server.
+        JIServer: $(SERVER)
+    entitlements:
+      path: JustIngredients/JustIngredients.entitlements
+      properties:
+        # The server's /.well-known/apple-app-site-association (APP_APPLE_IDS) answers for both.
+        com.apple.developer.associated-domains:
+          - applinks:$(SERVER_HOST)
+          - webcredentials:$(SERVER_HOST)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.justingredients.app
+        PRODUCT_NAME: JustIngredients
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+      configs:
+        # Debug talks to staging, Release to production (like Android's build types).
+        Debug:
+          SERVER_HOST: just-ingredients-staging.fly.dev
+          SERVER: https://$(SERVER_HOST)
+        Release:
+          SERVER_HOST: just-ingredients.fly.dev
+          SERVER: https://$(SERVER_HOST)
+  # Drives the app against scripts/fake-server.py (scripts/test-ios-ui.sh): sign-in, list,
+  # recipe (units, scale, linked), settings, sign-out. Not against staging (Telegram).
+  JustIngredientsUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: JustIngredientsUITests
+    dependencies:
+      - target: JustIngredients
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.justingredients.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  JustIngredients:
+    build:
+      targets:
+        JustIngredients: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - JustIngredientsUITests
+    archive:
+      config: Release

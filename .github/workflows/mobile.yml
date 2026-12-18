@@ -1,7 +1,7 @@
 name: Mobile
 
-# The mobile core (specs/tasks/mobile-app.md §9). Linux only: the core is fully tested here,
-# and macOS minutes count x10. The iOS build (macOS, main and release tags only) comes with M8.
+# The mobile core (specs/tasks/mobile-app.md §9). The core is fully tested on Linux; macOS
+# minutes count x10, so the iOS build (job `ios`) runs on pushes to main only.
 on:
   push:
     branches: [ main ]
@@ -135,3 +135,47 @@ jobs:
     - name: Build the app (debug and release)
       working-directory: mobile/apps/android
       run: ./gradlew --no-daemon assembleDebug assembleRelease
+
+  # The library, then the app for the simulator (debug) and for devices (release, unsigned).
+  # The UI test (scripts/test-ios-ui.sh) stays on the Mac: a simulator run costs too many
+  # macOS minutes for each push.
+  ios:
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@1.99
+      with:
+        targets: aarch64-apple-ios, aarch64-apple-ios-sim
+
+    - name: Cache dependencies
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: mobile
+        key: ios
+
+    - name: Install the pinned boltffi CLI
+      run: |
+        if ! ./scripts/check-boltffi.sh; then
+          version=$(sed -n 's/^boltffi = "=\([0-9.]*\)".*/\1/p' Cargo.toml)
+          cargo install boltffi_cli --version "$version" --locked --force
+          ./scripts/check-boltffi.sh
+        fi
+
+    - name: Build the iOS library
+      run: ./scripts/build-ios.sh
+
+    - name: Build the app (debug for the simulator, release for devices)
+      working-directory: mobile/apps/ios
+      run: |
+        command -v xcodegen > /dev/null || brew install xcodegen
+        xcodegen generate --quiet
+        xcodebuild -project JustIngredients.xcodeproj -scheme JustIngredients -quiet \
+          -configuration Debug -destination 'generic/platform=iOS Simulator' \
+          -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+        xcodebuild -project JustIngredients.xcodeproj -scheme JustIngredients -quiet \
+          -configuration Release -destination 'generic/platform=iOS' \
+          -derivedDataPath build CODE_SIGNING_ALLOWED=NO build

@@ -14,3 +14,7 @@ apps/android/.kotlin/
 apps/android/build/
 apps/android/*/build/
 apps/android/local.properties
+
+# Xcode (apps/ios): the project comes from project.yml (XcodeGen)
+apps/ios/JustIngredients.xcodeproj/
+apps/ios/build/
