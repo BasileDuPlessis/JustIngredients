@@ -9,8 +9,10 @@ name: Back Up Production Database
 # and nothing unencrypted leaves the runner. R2 deletes copies older than 30 days (lifecycle rule
 # of the bucket). Restore: specs/deployment.md, "Database Backups".
 on:
-  schedule:
-    - cron: '30 3 * * *'
+  # Nightly run off until Cloudflare R2, the age key and the secrets are set up (2026-12-19):
+  # put the schedule back then (specs/deployment.md, "Database Backups").
+  # schedule:
+  #   - cron: '30 3 * * *'
   workflow_dispatch:
 
 permissions:
