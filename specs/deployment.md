@@ -21,6 +21,7 @@ being tested), then to production when a deployment is started by hand and appro
 | `rust-toolchain.toml` | Rust 1.99, same as CI and the Docker builder |
 | `.github/workflows/*.yml` | CI/CD (below) |
 | `smoke-tests.js`, `package.json` | Staging smoke tests |
+| `deploy/backup-age-recipients.txt` | Owner's age public key: the nightly database backups are encrypted to it ([Database Backups](#database-backups)) |
 | `scripts/check-health.sh` | Waits for `/health/live` and `/health/ready` (production deploy and rollback) |
 
 ## Container (`deploy/Dockerfile`)
@@ -95,7 +96,9 @@ service). Every other path answers 404.
   token of its own app (`fly tokens create deploy -a <app>`); `FLY_STAGING_DB_TOKEN` in `staging`,
   a deploy token of `just-ingredients-staging-db`, to start and stop the staging database
   (without it the database keeps running); there is no repository-level token (deleted on
-  2026-10-27).
+  2026-10-27). In `backup` (deployments from `main` only, no reviewer): `FLY_PROD_DB_SSH_TOKEN`,
+  an SSH-only token of `just-ingredients-db`; `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
+  `R2_SECRET_ACCESS_KEY`, a Cloudflare R2 token limited to the bucket `just-ingredients-backups`.
 - **GitHub repository secrets**: `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` for the production
   deploy notification and the uptime alert.
 - Optional variables with defaults: `GEMINI_MODEL`, `GEMINI_TIMEOUT_SECS`, `GEMINI_THINKING_LEVEL`,
@@ -116,6 +119,7 @@ service). Every other path answers 404.
 | `stop-staging.yml` "Stop Staging" | After a successful "Deploy to Production", every night at 02:00 UTC, and manual | Stops the staging bot's machine, waits until it has stopped (its last writes need the database), then, with `FLY_STAGING_DB_TOKEN`, the staging database's: staging runs only while a change is tested (2026-11-02: four machines running all the time went over the account's free allowance; a stopped machine is billed for its disk only). The nightly run leaves a staging deployed less than 3 hours ago (GitHub can start a scheduled run hours late: on 2026-11-05 the 02:00 run started at 08:51 and stopped a test in progress); the next night stops it. Same concurrency group as the staging deployments. `auto_start_machines = false` in `fly-staging.toml`: a request does not wake it up. |
 | `deploy-production.yml` "Deploy to Production" | Manual, `main` only | Environment `production` with a required reviewer. Gate: a successful "Build and Test" push run for the commit and a successful run named `Deploy to Staging <sha>`. Records the running release: image digest (`fly machines list`) and deployed configuration (`fly config save`). Deploys the image staging ran (`--ha=false --image ghcr.io/…:sha-<sha>`, no build), waits for `/health/live` and `/health/ready` (`scripts/check-health.sh`, 6 tries 10 s apart); on failure deploys the recorded image with the recorded configuration and checks it. Telegram notification: deployed, rolled back, or failed. |
 | `uptime.yml` "Production Uptime" | Every 10 minutes (and manual) | `GET /health/ready` on production, 3 tries 20 s apart; Telegram alert on failure. GitHub may delay scheduled runs and disables them after 60 days without activity. |
+| `backup-production.yml` "Back Up Production Database" | Every night at 03:30 UTC, and manual, `main` only | Environment `backup`. `pg_dump --format=custom` run on the database machine over `fly ssh` (the server's own version, local `postgres` login), restored into a Postgres 18 service (`--exit-on-error`, as many tables as in the dump, `users` and `recipes` not empty), encrypted with `age` to `deploy/backup-age-recipients.txt`, uploaded to R2 and read back (same size). Prints no data (public logs). Telegram alert on failure. |
 
 ## Monitoring
 Plan O, [specs/tasks/observability.md](tasks/observability.md). No monitoring app of our own:
@@ -182,6 +186,61 @@ the Prometheus and Grafana apps were removed in 2026-11 (they never collected an
   `fly releases --image`). There is no extraction fallback: going back to Tesseract means
   reverting the Phase 5 commits.
 - Status and logs: `fly status -a just-ingredients`, `fly logs -a just-ingredients`.
+
+## Database Backups
+Fly keeps daily snapshots of the database volume for 5 days, tied to that volume and to the
+account (they stayed on the old volume when Fly moved the database on 2026-12-02). An encrypted
+copy is kept outside Fly too (IMP-053): "Back Up Production Database" uploads one dump a night
+to the Cloudflare R2 bucket `just-ingredients-backups`, which deletes objects after 30 days
+(lifecycle rule). Each file is `just-ingredients-db-<UTC date and time>.dump.age`, a
+`pg_dump --format=custom` archive encrypted with [age](https://age-encryption.org) to the
+owner's public key. The private key exists only with the owner (and in their password manager):
+without it the backups cannot be read, by anyone. GitHub disables scheduled workflows after 60
+days without activity in the repository: the Telegram alert does not fire then.
+
+Set up once by the owner:
+
+```bash
+brew install age
+mkdir -p ~/.config/just-ingredients
+age-keygen -o ~/.config/just-ingredients/backup-key.txt   # prints the public key, age1...
+# save the file's content in the password manager; the public key goes into
+# deploy/backup-age-recipients.txt
+fly tokens create ssh -a just-ingredients-db -x 8760h -n github-backup \
+  | gh secret set FLY_PROD_DB_SSH_TOKEN --env backup
+```
+
+and in Cloudflare: a bucket `just-ingredients-backups` with a lifecycle rule deleting objects
+after 30 days, an R2 API token "Object Read & Write" for that bucket only, its values set with
+`gh secret set R2_ACCOUNT_ID --env backup` (same for `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`).
+The Fly token expires after a year: create a new one the same way.
+
+Read a backup (download it from the bucket in the Cloudflare dashboard; `pg_restore` must be
+version 17 or newer, `brew install libpq` gives it in `/opt/homebrew/opt/libpq/bin`):
+
+```bash
+age --decrypt -i ~/.config/just-ingredients/backup-key.txt -o db.dump just-ingredients-db-<date>.dump.age
+createdb ji_restore
+pg_restore --no-owner --no-privileges -d ji_restore db.dump   # a throwaway local database
+dropdb ji_restore; rm db.dump
+```
+
+Put it back into production (the bot is stopped so that nothing writes meanwhile; the snapshot
+keeps the state being replaced):
+
+```bash
+fly machine stop <bot machine> -a just-ingredients
+fly volumes snapshots create <volume> -a just-ingredients-db   # fly volumes list -a just-ingredients-db
+fly ssh console -a just-ingredients-db -C "pg_restore -U postgres -h /var/run/postgresql -p 5433 \
+  --clean --if-exists --single-transaction --exit-on-error -d just_ingredients" < db.dump
+fly machine start <bot machine> -a just-ingredients
+```
+
+If the database app itself is gone: `fly postgres create` and `fly postgres attach` as in
+[Staging Setup](#staging-setup) (this creates the database, its role and `DATABASE_URL`), then
+the same `pg_restore` into the new database without `--clean`, with `--no-owner --role=<role
+created by attach>`. Tried on staging on 2026-12-03: dump over `fly ssh`, restore into a new
+database, the same row count in all 19 tables.
 
 ## Staging Setup
 Done once by hand (the workflows never create or destroy staging):

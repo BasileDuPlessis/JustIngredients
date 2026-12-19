@@ -353,5 +353,4 @@ WHERE telegram_id = $1 AND recipe_name IS NOT NULL;
 ### Potential Improvements
 - **Advanced Search**: Fuzzy matching, synonym support
 - **Analytics**: Usage patterns and ingredient insights
-- **Backup Strategy**: Automated backup and recovery
 - **Data Export**: Recipe export in various formats

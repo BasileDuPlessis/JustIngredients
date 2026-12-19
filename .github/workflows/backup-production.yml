@@ -1,0 +1,152 @@
+name: Back Up Production Database
+
+# Nightly encrypted copy of the production database outside Fly (IMP-053). The dump is taken on
+# the database machine over `fly ssh` (its own pg_dump, so always the server's version, with the
+# local `postgres` login: no database password here), restored into a throwaway Postgres on the
+# runner to prove it is complete, encrypted with the owner's age public key
+# (`deploy/backup-age-recipients.txt`; the private key never leaves the owner) and uploaded to
+# Cloudflare R2. The repository is public, and so are these logs: nothing of the data is printed,
+# and nothing unencrypted leaves the runner. R2 deletes copies older than 30 days (lifecycle rule
+# of the bucket). Restore: specs/deployment.md, "Database Backups".
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-production
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    # Holds the secrets below; deployments limited to main, no reviewer (it runs at night)
+    environment: backup
+    env:
+      DB_APP: just-ingredients-db
+      DB_NAME: just_ingredients
+      # SSH-only token of the database app (`fly tokens create ssh`): it cannot deploy,
+      # stop or destroy anything
+      FLY_API_TOKEN: ${{ secrets.FLY_PROD_DB_SSH_TOKEN }}
+      R2_BUCKET: just-ingredients-backups
+    services:
+      # Newer than production's Postgres (17): a server restores dumps of older versions
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+    - name: Checkout the public key
+      uses: actions/checkout@v7
+      with:
+        sparse-checkout: deploy/backup-age-recipients.txt
+        sparse-checkout-cone-mode: false
+
+    - name: Check the public key
+      run: |
+        if ! grep -q '^age1' deploy/backup-age-recipients.txt; then
+          echo "::error::deploy/backup-age-recipients.txt holds no age public key (age1...)"
+          exit 1
+        fi
+
+    - name: Install age
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq age > /dev/null && age --version
+
+    - name: Setup flyctl
+      uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+
+    - name: Dump the production database
+      # `fly ssh console --command` runs without a terminal: its output is the dump, byte for
+      # byte (checked on staging on 2026-12-03), and its exit status is pg_dump's
+      run: |
+        for attempt in 1 2 3; do
+          if flyctl ssh console --app "$DB_APP" --command \
+              "pg_dump -U postgres -h /var/run/postgresql -p 5433 --format=custom $DB_NAME" > "$RUNNER_TEMP/db.dump"; then
+            break
+          fi
+          if [ "$attempt" = 3 ]; then
+            echo "::error::pg_dump over fly ssh failed 3 times"
+            exit 1
+          fi
+          echo "Attempt $attempt failed, retrying in 30 s"
+          sleep 30
+        done
+        if [ "$(head -c 5 "$RUNNER_TEMP/db.dump")" != "PGDMP" ]; then
+          echo "::error::The output is not a pg_dump archive"
+          exit 1
+        fi
+        echo "Dump: $(( $(stat -c %s "$RUNNER_TEMP/db.dump") / 1024 )) KiB"
+
+    - name: Restore it into a throwaway database
+      env:
+        PG: ${{ job.services.postgres.id }}
+      run: |
+        docker exec "$PG" createdb -U postgres verify
+        docker exec -i "$PG" pg_restore -U postgres -d verify --no-owner --no-privileges \
+          --exit-on-error < "$RUNNER_TEMP/db.dump"
+        expected=$(docker exec -i "$PG" pg_restore --list < "$RUNNER_TEMP/db.dump" | grep -c ' TABLE public ' || true)
+        restored=$(docker exec "$PG" psql -U postgres -d verify -Atc \
+          "select count(*) from pg_tables where schemaname = 'public'")
+        if [ "$expected" = 0 ] || [ "$restored" != "$expected" ]; then
+          echo "::error::$restored tables restored, $expected in the dump"
+          exit 1
+        fi
+        nonempty=$(docker exec "$PG" psql -U postgres -d verify -Atc \
+          "select exists (select 1 from users) and exists (select 1 from recipes)")
+        if [ "$nonempty" != "t" ]; then
+          echo "::error::The restored users or recipes table is empty"
+          exit 1
+        fi
+        echo "Restored $restored tables"
+
+    - name: Encrypt
+      run: |
+        name="$DB_APP-$(date -u +%Y%m%dT%H%MZ).dump.age"
+        age --encrypt --recipients-file deploy/backup-age-recipients.txt \
+          --output "$RUNNER_TEMP/$name" "$RUNNER_TEMP/db.dump"
+        rm -f "$RUNNER_TEMP/db.dump"
+        echo "NAME=$name" >> "$GITHUB_ENV"
+
+    - name: Upload to R2
+      env:
+        R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+        R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+        R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      run: |
+        url="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com/$R2_BUCKET/$NAME"
+        file="$RUNNER_TEMP/$NAME"
+        curl -sS --fail-with-body --retry 3 --aws-sigv4 "aws:amz:auto:s3" \
+          --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" --upload-file "$file" "$url" > /dev/null
+        # Read it back: same size as the file sent
+        stored=$(curl -sS --fail --head --aws-sigv4 "aws:amz:auto:s3" \
+          --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" "$url" \
+          | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
+        if [ "$stored" != "$(stat -c %s "$file")" ]; then
+          echo "::error::R2 holds $stored bytes for $NAME, $(stat -c %s "$file") were sent"
+          exit 1
+        fi
+        echo "Uploaded $NAME"
+
+    - name: Delete the local copies
+      if: always()
+      run: rm -f "$RUNNER_TEMP/db.dump" "$RUNNER_TEMP"/*.dump.age
+
+    - name: Alert on Telegram
+      if: failure()
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      run: |
+        curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+          --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+          --data-urlencode "text=🚨 JustIngredients: the nightly database backup failed. $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
