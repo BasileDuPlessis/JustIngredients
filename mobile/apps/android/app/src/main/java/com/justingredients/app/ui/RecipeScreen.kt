@@ -19,7 +19,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -47,7 +46,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
 import com.justingredients.app.R
 import com.justingredients.core.Event
 import com.justingredients.core.RecipeView
@@ -82,22 +80,22 @@ fun RecipeScreen(view: RecipeView, send: (Event) -> Unit) {
             view.banner?.let { banner -> item { Banner(banner) } }
             if (view.gone) {
                 item {
-                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().padding(Space.l), contentAlignment = Alignment.Center) {
                         Button(onClick = { send(Event.LeaveRecipe) }) { Text(stringResource(R.string.back)) }
                     }
                 }
                 return@LazyColumn
             }
             view.memo?.let { memo ->
-                item { Text(memo, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+                item { Text(memo, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s)) }
             }
             item {
                 Text(
                     stringResource(R.string.units_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+                    style = Typography.label,
+                    modifier = Modifier.padding(start = Space.m, top = Space.s),
                 )
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.xs)) {
                     UNIT_LABELS.forEachIndexed { index, (units, label) ->
                         SegmentedButton(
                             selected = view.units == units,
@@ -123,20 +121,20 @@ fun RecipeScreen(view: RecipeView, send: (Event) -> Unit) {
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.s),
                 )
             }
             item {
                 Text(
                     stringResource(R.string.ingredients),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
+                    style = Typography.section,
+                    modifier = Modifier.padding(start = Space.m, top = Space.s, bottom = Space.xs).semantics { heading() },
                 )
             }
             if (view.loading) {
                 item {
                     val loading = stringResource(R.string.loading)
-                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().padding(Space.l), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.semantics { contentDescription = loading })
                     }
                 }
@@ -144,30 +142,30 @@ fun RecipeScreen(view: RecipeView, send: (Event) -> Unit) {
             items(view.ingredients) { ingredient ->
                 val converted = stringResource(R.string.converted)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Space.m),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .padding(horizontal = Space.m, vertical = Space.s)
                         .semantics(mergeDescendants = true) {
                             if (ingredient.converted) stateDescription = converted
                         },
                 ) {
                     Text(
                         ingredient.measure,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = Typography.body,
                         // A converted measure is in italics (the view did not save it like that).
                         fontStyle = if (ingredient.converted) FontStyle.Italic else FontStyle.Normal,
                         modifier = Modifier.weight(0.35f),
                     )
-                    Text(ingredient.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(0.65f))
+                    Text(ingredient.name, style = Typography.body, modifier = Modifier.weight(0.65f))
                 }
             }
             if (view.linked.isNotEmpty()) {
                 item {
                     Text(
                         stringResource(R.string.linked),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
+                        style = Typography.section,
+                        modifier = Modifier.padding(start = Space.m, top = Space.m, bottom = Space.xs).semantics { heading() },
                     )
                 }
                 items(view.linked, key = { it.id }) { linked ->

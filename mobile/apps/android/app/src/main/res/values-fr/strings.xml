@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="core_locale">fr</string>
     <string name="sign_in_intro">Vos recettes, enregistrées avec le bot Telegram.</string>
     <string name="sign_in_button">Se connecter avec Telegram</string>
     <string name="recipes_title">Recettes</string>

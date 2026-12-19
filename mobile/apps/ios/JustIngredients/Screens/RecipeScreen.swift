@@ -41,8 +41,8 @@ struct RecipeScreen: View {
                 }
             }
             .pickerStyle(.segmented)
-            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-            VStack(alignment: .leading, spacing: 4) {
+            .listRowInsets(EdgeInsets(top: Tokens.Space.s, leading: Tokens.Space.m, bottom: Tokens.Space.s, trailing: Tokens.Space.m))
+            VStack(alignment: .leading, spacing: Tokens.Space.xs) {
                 // The label names the field for VoiceOver (the prompt alone is not a name).
                 LabeledContent("Scale") {
                     TextField("Scale", text: $scale, prompt: Text("x2, 4 eggs, d24 -> d28"))
@@ -55,8 +55,8 @@ struct RecipeScreen: View {
                 }
                 if let line = view.scaleError ?? view.scaleLine {
                     Text(line)
-                        .font(.footnote)
-                        .foregroundStyle(view.scaleError == nil ? Color.secondary : Color.red)
+                        .font(Tokens.Typography.note)
+                        .foregroundStyle(view.scaleError == nil ? Color.secondary : Tokens.Palette.error)
                         .onChange(of: line) { _, line in AccessibilityNotification.Announcement(line).post() }
                 }
             }
@@ -94,8 +94,8 @@ private struct IngredientRow: View {
     var body: some View {
         // Measure and name side by side; with large text sizes, one above the other.
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                measure.frame(minWidth: 96, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.m) {
+                measure.frame(minWidth: Tokens.Size.measureMinWidth, alignment: .leading)
                 Text(ingredient.name).frame(maxWidth: .infinity, alignment: .leading)
             }
             VStack(alignment: .leading, spacing: 2) {

@@ -288,6 +288,16 @@ pub(crate) fn set_lang(model: &mut Model, lang: Option<Lang>) -> Command<Effect,
     render().and(save_settings(model))
 }
 
+/// Only the texts change: the language of measures is a setting of its own.
+pub(crate) fn set_locale(model: &mut Model, locale: &str) -> Command<Effect, Event> {
+    let lang = Lang::of_locale(locale);
+    if lang == model.lang {
+        return Command::done();
+    }
+    model.lang = lang;
+    render()
+}
+
 pub(crate) fn set_default_units(model: &mut Model, units: Option<Units>) -> Command<Effect, Event> {
     model.settings.units = units;
     render().and(save_settings(model))

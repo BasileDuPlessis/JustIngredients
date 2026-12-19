@@ -88,19 +88,19 @@ fun SettingsScreen(view: SettingsView, send: (Event) -> Unit, back: () -> Unit) 
                 Text(
                     it,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    modifier = Modifier.padding(Space.m).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            TextButton(onClick = { send(Event.SignOut) }, modifier = Modifier.padding(horizontal = 8.dp)) {
+            TextButton(onClick = { send(Event.SignOut) }, modifier = Modifier.padding(horizontal = Space.s)) {
                 Text(stringResource(R.string.sign_out))
             }
             OutlinedButton(
                 onClick = { send(Event.AskDeleteAccount) },
                 enabled = !view.deleting,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s),
             ) {
-                if (view.deleting) CircularProgressIndicator(Modifier.padding(end = 8.dp), strokeWidth = 2.dp)
+                if (view.deleting) CircularProgressIndicator(Modifier.padding(end = Space.s), strokeWidth = 2.dp)
                 Text(stringResource(R.string.delete_account))
             }
         }
@@ -129,7 +129,7 @@ private fun Section(title: String) {
         title,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
+        modifier = Modifier.padding(start = Space.m, top = Space.m, bottom = Space.xs).semantics { heading() },
     )
 }
 

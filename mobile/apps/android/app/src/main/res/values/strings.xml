@@ -2,6 +2,8 @@
 <!-- The fixed labels of the screens. States and errors come from the core, already translated. -->
 <resources>
     <string name="app_name" translatable="false">JustIngredients</string>
+    <!-- The language these resources are in, given to the core: its texts match the labels. -->
+    <string name="core_locale">en</string>
     <string name="sign_in_intro">Your recipes, saved with the Telegram bot.</string>
     <string name="sign_in_button">Sign in with Telegram</string>
     <string name="recipes_title">Recipes</string>

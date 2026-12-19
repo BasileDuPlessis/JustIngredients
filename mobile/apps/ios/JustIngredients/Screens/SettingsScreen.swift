@@ -39,7 +39,7 @@ struct SettingsScreen: View {
             Section {
                 if let message = view.message {
                     Text(message)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Tokens.Palette.error)
                         .onChange(of: message, initial: true) { _, message in
                             AccessibilityNotification.Announcement(message).post()
                         }
@@ -48,7 +48,7 @@ struct SettingsScreen: View {
                 Button(role: .destructive) {
                     send(.askDeleteAccount)
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Tokens.Space.s) {
                         Text("Delete my account")
                         if view.deleting { ProgressView() }
                     }

@@ -2,7 +2,6 @@ package com.justingredients.app
 
 import android.app.Application
 import android.util.Log
-import java.util.Locale
 
 /** One core per process (plan §7): created here, it lives as long as the process. */
 class JustIngredientsApp : Application() {
@@ -16,7 +15,8 @@ class JustIngredientsApp : Application() {
             dataDir = noBackupFilesDir.path,
             secureStore = SecureStore(noBackupFilesDir),
             server = BuildConfig.SERVER,
-            locale = Locale.getDefault().toLanguageTag(),
+            // The language Android picked for the labels (not always the phone's first one).
+            locale = getString(R.string.core_locale),
         )
     }
 }

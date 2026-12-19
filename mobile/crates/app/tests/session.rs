@@ -39,6 +39,26 @@ fn a_build_with_a_wrong_server_says_so_and_asks_nothing() {
     );
 }
 
+#[test]
+fn the_texts_follow_a_language_changed_while_the_app_runs() {
+    let mut shell = Shell::new();
+    shell.send(Event::Start(StartConfig {
+        server: "http://ji.example".into(),
+        platform: Platform::Ios,
+        locale: "en-GB".into(),
+    }));
+    shell.send(Event::SetLocale("fr-CA".into()));
+    assert_eq!(
+        shell.view().sign_in.message.as_deref(),
+        Some("Cette version de l’app est mal configurée.")
+    );
+    shell.send(Event::SetLocale("de-DE".into()));
+    assert_eq!(
+        shell.view().sign_in.message.as_deref(),
+        Some("This build of the app is misconfigured.")
+    );
+}
+
 /// From the button to the list: random bytes, the browser, the code traded for tokens, the
 /// tokens saved, the cache of an earlier account dropped, the account and the list asked.
 #[test]

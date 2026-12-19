@@ -15,7 +15,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -33,7 +32,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.justingredients.app.R
 import com.justingredients.core.Event
 import com.justingredients.core.ListView
@@ -70,7 +68,7 @@ fun ListScreen(view: ListView, send: (Event) -> Unit, openSettings: () -> Unit) 
                     focus.clearFocus()
                     send(Event.Search)
                 }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.s),
             )
             view.banner?.let { Banner(it) }
             PullToRefreshBox(
@@ -83,8 +81,8 @@ fun ListScreen(view: ListView, send: (Event) -> Unit, openSettings: () -> Unit) 
                     // Scrollable, so that the pull still works on an empty list.
                     LazyColumn(Modifier.fillMaxSize()) {
                         item {
-                            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                Text(empty, style = MaterialTheme.typography.bodyLarge)
+                            Box(Modifier.fillMaxWidth().padding(Space.xl), contentAlignment = Alignment.Center) {
+                                Text(empty, style = Typography.body)
                             }
                         }
                     }

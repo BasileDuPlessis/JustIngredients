@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The window before Compose draws; Compose has its own colours (ui/Theme.kt, M9). -->
-    <style name="Theme.JustIngredients" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- The window before Compose draws (ui/Theme.kt): the tokens' background, no white flash. -->
+    <style name="Theme.JustIngredients" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
 </resources>

@@ -34,6 +34,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // A language changed (phone or app settings) recreates the activity: the core follows.
+        core.send(Event.SetLocale(getString(R.string.core_locale)))
         // Started before: the process lived on, this is a new activity (rotation, reopened).
         started = savedInstanceState != null
         intent?.let(::handleLink)

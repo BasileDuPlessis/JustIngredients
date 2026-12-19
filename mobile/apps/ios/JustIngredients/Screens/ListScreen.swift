@@ -19,7 +19,7 @@ struct ListScreen: View {
                 Text(empty)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 32)
+                    .padding(.vertical, Tokens.Space.xl)
                     .listRowSeparator(.hidden)
             }
             ForEach(view.items, id: \.id) { item in

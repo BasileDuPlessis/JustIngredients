@@ -30,7 +30,7 @@ import com.justingredients.core.SignInView
 @Composable
 fun SignInScreen(view: SignInView, send: (Event) -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(Space.l),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -39,18 +39,18 @@ fun SignInScreen(view: SignInView, send: (Event) -> Unit) {
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.semantics { heading() },
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.s))
         Text(stringResource(R.string.sign_in_intro), textAlign = TextAlign.Center)
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(Space.xl))
         Button(onClick = { send(Event.SignIn) }, enabled = !view.busy) {
             if (view.busy) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(Space.s))
             }
             Text(stringResource(R.string.sign_in_button))
         }
         view.message?.let {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Space.m))
             Text(
                 it,
                 color = MaterialTheme.colorScheme.error,

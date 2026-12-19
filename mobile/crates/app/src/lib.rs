@@ -75,6 +75,8 @@ pub enum Event {
     SetLang(Option<Lang>),
     /// The unit view of newly opened recipes; `None` follows the account.
     SetDefaultUnits(Option<Units>),
+    /// The phone's language changed while the app runs ("fr-FR"): the texts follow it.
+    SetLocale(String),
 
     // Answers to effects, never sent by the shell
     #[serde(skip)]
@@ -149,6 +151,7 @@ impl App for JustIngredients {
             Event::SetKeepAwake(on) => recipe::keep_awake(model, on),
             Event::SetLang(lang) => session::set_lang(model, lang),
             Event::SetDefaultUnits(units) => session::set_default_units(model, units),
+            Event::SetLocale(locale) => session::set_locale(model, &locale),
             Event::SessionRead(output) => session::session_read(model, output),
             Event::CacheRead(output) => session::cache_read(model, output),
             Event::RandomGiven(bytes) => session::random_given(model, &bytes),

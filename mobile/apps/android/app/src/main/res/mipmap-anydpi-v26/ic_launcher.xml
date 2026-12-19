@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Placeholder until the design tokens (M9) and the store listing (M11). -->
+<!-- An ingredient list (scripts/gen-icon.py), on the tokens' icon background. The monochrome
+     layer is the one Android 13+ tints for themed icons. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/launcher_background" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
 </adaptive-icon>

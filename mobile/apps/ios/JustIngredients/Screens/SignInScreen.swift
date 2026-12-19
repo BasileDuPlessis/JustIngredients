@@ -6,7 +6,7 @@ struct SignInScreen: View {
     let send: (Event) -> Void
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Tokens.Space.m) {
             Text(verbatim: "JustIngredients")
                 .font(.largeTitle.bold())
                 .accessibilityAddTraits(.isHeader)
@@ -15,7 +15,7 @@ struct SignInScreen: View {
             Button {
                 send(.signIn)
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: Tokens.Space.s) {
                     if view.busy { ProgressView() }
                     Text("Sign in with Telegram")
                 }
@@ -23,17 +23,17 @@ struct SignInScreen: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .disabled(view.busy)
-            .padding(.top, 16)
+            .padding(.top, Tokens.Space.m)
             if let message = view.message {
                 Text(message)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Tokens.Palette.error)
                     .multilineTextAlignment(.center)
                     .onChange(of: message, initial: true) { _, message in
                         AccessibilityNotification.Announcement(message).post()
                     }
             }
         }
-        .padding(24)
+        .padding(Tokens.Space.l)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

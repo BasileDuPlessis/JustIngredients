@@ -60,6 +60,12 @@ jobs:
     - name: Run tests
       run: cargo test --workspace --all-targets
 
+    # design/tokens.json and the icon: the Swift, Kotlin and Android files are committed
+    - name: Check the design tokens and the icon are up to date
+      run: |
+        python3 -I scripts/gen-tokens.py --check
+        python3 -I scripts/gen-icon.py --check
+
     # The core and the shared rules have no I/O: they must keep building for wasm32
     - name: Check domain and the core for wasm32
       # Added here: the target from the setup step lands outside the toolchain that

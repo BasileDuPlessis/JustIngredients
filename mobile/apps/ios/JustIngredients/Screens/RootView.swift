@@ -62,11 +62,12 @@ struct Banner: View {
 
     var body: some View {
         Text(text)
-            .font(.callout)
+            .font(Tokens.Typography.banner)
+            .foregroundStyle(Tokens.Palette.onBanner)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(.thinMaterial)
+            .padding(.horizontal, Tokens.Space.m)
+            .padding(.vertical, Tokens.Space.s)
+            .background(Tokens.Palette.banner)
             .onChange(of: text, initial: true) { _, text in
                 AccessibilityNotification.Announcement(text).post()
             }

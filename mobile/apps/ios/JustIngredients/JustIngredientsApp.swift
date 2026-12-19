@@ -11,7 +11,9 @@ struct JustIngredientsApp: SwiftUI.App {
         dataDir: JustIngredientsApp.dataDir(),
         secureStore: SecureStore(),
         server: Bundle.main.object(forInfoDictionaryKey: "JIServer") as? String ?? "",
-        locale: Locale.preferredLanguages.first ?? Locale.current.identifier
+        // The language iOS picked for the labels (en or fr), not the phone's first one: the core's
+        // texts match them. iOS ends the app when the language changes: no SetLocale needed.
+        locale: Bundle.main.preferredLocalizations.first ?? "en"
     )
     @Environment(\.scenePhase) private var scenePhase
     @State private var wasInBackground = false
