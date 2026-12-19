@@ -1,6 +1,6 @@
 # Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
 
-Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 en production (v48, 2026-12-17), M5, M6 et M7 faits dans le code (2026-12-17), M8 fait dans le code (2026-12-18), M9 à faire.
+Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 en production (v48, 2026-12-17), M5, M6 et M7 faits dans le code (2026-12-17), M8 fait dans le code (2026-12-18), M9 fait dans le code (2026-12-19), M10 à faire.
 - 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
   propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
@@ -293,6 +293,31 @@ Encore ouvertes (à demander avant M11) :
   `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
   l'instant (2026-12-15).
 
+**M9 en détail (fait dans le code le 2026-12-19).** Jetons, langues, thème sombre et icône,
+des deux côtés. Choix du propriétaire (2026-12-19) : accent **vert herbe** `#2E7D32`, **toujours
+la couleur de marque** (pas les couleurs du fond d'écran d'Android 12+), une icône simple dessinée
+en vecteur, remplaçable avant M11.
+- **Jetons** : `mobile/design/tokens.json` (schéma Material 3 clair et sombre tiré du vert,
+  espacements, taille de la colonne des mesures, rôles de texte rattachés aux styles de chaque
+  plateforme pour garder les tailles dynamiques). `scripts/gen-tokens.py` (Python, bibliothèque
+  standard) écrit `Tokens.swift`, les couleurs de `Assets.xcassets` (`AccentColor`, `Banner`,
+  `OnBanner`, `Error`), `ui/Tokens.kt` et `res/values{,-night}/tokens.xml`. Fichiers commités ;
+  la CI (job `core`) vérifie qu'ils sont à jour (`--check`). Toutes les paires de couleurs
+  passent 4,5:1 (WCAG AA).
+- **iOS** : l'accent est la teinte globale (`ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME`) ;
+  les fonds restent ceux du système (listes groupées), seuls bandeau, accent et erreur viennent
+  des jetons. **Android** : le schéma entier, la fenêtre prend le fond des jetons avant Compose
+  (pas d'éclair blanc en sombre).
+- **Icône** : `scripts/gen-icon.py` dessine une liste d'ingrédients (trois puces et lignes
+  blanches sur le vert) : vecteur adaptatif Android avec couche monochrome (icônes à thème
+  d'Android 13+), PNG 1024 px pour iOS (`AppIcon`). Même `--check` en CI.
+- **Langues** : le cœur reçoit la langue que la plateforme a choisie pour les libellés, et non
+  la première langue du téléphone (téléphone en allemand puis français : libellés français, le
+  cœur disait anglais). Android : ressource `core_locale` (`en`, `fr`) ; iOS :
+  `Bundle.main.preferredLocalizations`. Nouvel événement `SetLocale` (test
+  `the_texts_follow_a_language_changed_while_the_app_runs`) : Android recrée l'activité quand
+  la langue change (téléphone ou réglage par app) et l'envoie ; iOS termine l'app, `Start` suffit.
+
 **M8 en détail (fait dans le code le 2026-12-18).** L'app iOS `mobile/apps/ios` : un projet
 XcodeGen (`project.yml` ; le `.xcodeproj` est généré, jamais commité) qui consomme les deux
 paquets Swift locaux de `generated/` (`Shared` : la bibliothèque et son FFI ; `App` : les types du
@@ -347,7 +372,7 @@ Reste, hors de portée du simulateur :
   production, une fois le compte Apple ouvert, **avant** le premier build TestFlight (le CDN
   d'Apple garde le 404 en cache). Sans lui, le retour `https` n'aboutit pas.
 - **VoiceOver** à la voix et la vraie connexion Telegram : sur un vrai iPhone, à M10.
-- Icône, couleurs et thème : M9.
+- Icône, couleurs et thème : faits à M9.
 
 **M7 en détail (fait dans le code le 2026-12-17).** L'app Android `mobile/apps/android` : un
 module `:core` (la bibliothèque Rust et les types générés, depuis `generated/`) et `:app`
@@ -377,8 +402,8 @@ TLS, contre `scripts/fake-server.py` pour les écrans connectés. Ce que l'écri
 - **Navigation** : la pile des recettes est celle du cœur (retour = `LeaveRecipe`) ; seul
   l'écran des réglages est un état de la coquille.
 - **Textes** : les libellés fixes sont des ressources (`values`, `values-fr`), les états
-  viennent du cœur. Thème : Material 3, sombre, couleurs du téléphone sur Android 12+ (M9 pour
-  les jetons).
+  viennent du cœur. Thème : Material 3, sombre ; à M9, les couleurs des jetons remplacent
+  celles du téléphone.
 - **Tailles** : APK release 16 Mo pour deux ABI ; `libshared.so` arm64 strippé 6,9 Mo,
   `classes.dex` 2,3 Mo.
 - **CI** : le job `android` construit aussi l'app (debug et release).
@@ -390,8 +415,8 @@ Reste, hors de portée de l'émulateur :
   « retournez dans l'app ») au lieu de l'app. En production : la clé d'envoi, à M11.
 - **TalkBack** : libellés, titres, régions annoncées et contrôles fusionnés sont posés ; le
   parcours à la voix se fait sur un vrai téléphone à M10, avec la vraie connexion Telegram.
-- La langue du téléphone est lue au lancement (`Start`) : un changement de langue pendant que
-  l'app tourne n'est pas suivi (M9).
+- La langue du téléphone est lue au lancement (`Start`) ; un changement pendant que l'app
+  tourne est suivi depuis M9 (`SetLocale`).
 
 **M6 en détail (fait dans le code le 2026-12-17).** `effects` et le routeur de `shared`, testés
 sur Linux sans réseau (`cargo test -p effects -p shared` : 29 + 3 tests, boucle locale et fichiers

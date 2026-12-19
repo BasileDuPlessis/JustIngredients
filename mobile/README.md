@@ -9,7 +9,8 @@ crates/effects   Rust executors: HTTP (reqwest), cache (rusqlite), random bytes
 crates/shared    effect router, BoltFFI bridge, Swift/Kotlin type generator (codegen)
 apps/ios         SwiftUI app: project.yml (XcodeGen), JustIngredients, UI test
 apps/android     Compose app: :core (the Rust library, generated) and :app
-scripts/         bindings and library builds
+scripts/         bindings, library builds, design tokens and icon
+design/          tokens.json (colours, spacing, text roles)
 ```
 
 The business rules come from `../domain`, shared with the server (`../server`).
@@ -29,6 +30,8 @@ cargo check -p app --target wasm32-unknown-unknown
 ./scripts/build-ios.sh [--dev-http]          # XCFramework + Swift packages (macOS)
 ./scripts/run-ios-sim.sh [server]            # the app on a simulator, debug → staging
 ./scripts/test-ios-ui.sh                     # UI test against the fake server (simulator)
+./scripts/gen-tokens.py [--check]            # design/tokens.json → Swift, Kotlin, Android res
+./scripts/gen-icon.py [--check]              # the launcher icon (Android vector, iOS PNG)
 (cd apps/android && ./gradlew installDebug)  # the app, debug build → staging
 ```
 
