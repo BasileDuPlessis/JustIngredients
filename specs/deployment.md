@@ -205,7 +205,7 @@ brew install age
 mkdir -p ~/.config/just-ingredients
 age-keygen -o ~/.config/just-ingredients/backup-key.txt   # prints the public key, age1...
 # save the file's content in the password manager; the public key goes into
-# deploy/backup-age-recipients.txt
+# server/deploy/backup-age-recipients.txt
 fly tokens create ssh -a just-ingredients-db -x 8760h -n github-backup \
   | gh secret set FLY_PROD_DB_SSH_TOKEN --env backup
 ```

@@ -4,8 +4,8 @@ name: Back Up Production Database
 # the database machine over `fly ssh` (its own pg_dump, so always the server's version, with the
 # local `postgres` login: no database password here), restored into a throwaway Postgres on the
 # runner to prove it is complete, encrypted with the owner's age public key
-# (`deploy/backup-age-recipients.txt`; the private key never leaves the owner) and uploaded to
-# Cloudflare R2. The repository is public, and so are these logs: nothing of the data is printed,
+# (`server/deploy/backup-age-recipients.txt`; the private key never leaves the owner) and
+# uploaded to Cloudflare R2. The repository is public, and so are these logs: nothing of the data is printed,
 # and nothing unencrypted leaves the runner. R2 deletes copies older than 30 days (lifecycle rule
 # of the bucket). Restore: specs/deployment.md, "Database Backups".
 on:
@@ -49,13 +49,13 @@ jobs:
     - name: Checkout the public key
       uses: actions/checkout@v7
       with:
-        sparse-checkout: deploy/backup-age-recipients.txt
+        sparse-checkout: server/deploy/backup-age-recipients.txt
         sparse-checkout-cone-mode: false
 
     - name: Check the public key
       run: |
-        if ! grep -q '^age1' deploy/backup-age-recipients.txt; then
-          echo "::error::deploy/backup-age-recipients.txt holds no age public key (age1...)"
+        if ! grep -q '^age1' server/deploy/backup-age-recipients.txt; then
+          echo "::error::server/deploy/backup-age-recipients.txt holds no age public key (age1...)"
           exit 1
         fi
 
@@ -112,7 +112,7 @@ jobs:
     - name: Encrypt
       run: |
         name="$DB_APP-$(date -u +%Y%m%dT%H%MZ).dump.age"
-        age --encrypt --recipients-file deploy/backup-age-recipients.txt \
+        age --encrypt --recipients-file server/deploy/backup-age-recipients.txt \
           --output "$RUNNER_TEMP/$name" "$RUNNER_TEMP/db.dump"
         rm -f "$RUNNER_TEMP/db.dump"
         echo "NAME=$name" >> "$GITHUB_ENV"
