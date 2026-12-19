@@ -438,9 +438,9 @@ dependencies = [
 
 [[package]]
 name = "crux_http"
-version = "0.20.0"
+version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6a077c2252d0f866476d3dc27bae40e3bed2f776f3c42075c181b4cdb9c7e2f"
+checksum = "1f3164bda2a9922f72ce16858072ba2bd50c769b0b20a31c8687e29375584403"
 dependencies = [
  "async-trait",
  "crux_core",

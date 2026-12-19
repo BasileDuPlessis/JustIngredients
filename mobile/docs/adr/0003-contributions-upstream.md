@@ -90,6 +90,10 @@ Depuis M5 (2026-12-17), le cœur n'appelle plus `Http::get(url)` : il construit 
 et passe par `Http::request(method, url)`, qui ne relit pas le texte. Le cas est donc évité sans
 attendre `crux_http` 0.20.1.
 
+Corrigé en amont par la PR #731 (d'un contributeur extérieur, nos remarques reprises par le
+mainteneur), publiée dans `crux_http` 0.20.1 le 2026-12-18. Le dépôt passe à `=0.20.1` le
+2026-12-19 (M10).
+
 ## Cas trouvés pendant M5 (non publiés)
 
 Rien n'est publié sans l'accord du propriétaire sur le texte exact. Recherche dans les issues
@@ -101,6 +105,9 @@ et PR de Crux à faire avant tout brouillon.
    ou du stockage (un jeton) pourrait le déclencher.
    Contournement : `mobile/crates/app/src/http.rs`, `header_value`, vérifie chaque valeur avec
    `HeaderValue::from_str` avant l'appel.
+   Toujours vrai en 0.20.1 : la PR #734 y passe à `HeaderValue::from_bytes` (les octets non
+   ASCII sont acceptés) mais garde l'`expect`. `from_str` étant plus strict, le contournement
+   reste suffisant.
 2. **`body_form` encode mal une liste de paires** : `&[(String, String)]` devient
    `0[0]=grant_type&0[1]=refresh_token…`, et les valeurs ne sont pas échappées
    (`https://…` tel quel). Le point de jeton OAuth refuserait ce corps.

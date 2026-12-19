@@ -283,9 +283,9 @@ Encore ouvertes (à demander avant M11) :
   ouverte**. Commentaire posté sur #731 le 2026-12-16 (`drafts/pr-731-comment.md` : allows
   `missing_panics_doc` restés, test sur le texte de l'erreur, ligne de CHANGELOG, question d'un
   correctif 0.20.x). Le 2026-12-17, Stuart Harris (mainteneur) corrige nos remarques dans un commit, approuve et
-  fusionne #731 ; #730 est fermée. Il annonce `crux_http` 0.20.1 (correctif) et 0.21.0-rc0, pas
-  encore sur crates.io ce jour-là. Quand 0.20.1 sort : passer `crux_http` de `=0.20.0` à
-  `=0.20.1` dans `mobile/Cargo.toml`. Depuis M5, le cœur passe par `Http::request(method, Url)`,
+  fusionne #731 ; #730 est fermée. Le 2026-12-18, il publie `crux_http` 0.20.1 (avec aussi #734,
+  en-têtes non ASCII) et le dit sur #731 ; passé à `=0.20.1` dans `mobile/Cargo.toml` le
+  2026-12-19 (M10). Depuis M5, le cœur passe par `Http::request(method, Url)`,
   qui ne panique pas : plus rien à retirer.
 - Deux cas trouvés à M5 (`header` qui panique, `body_form` qui encode mal une liste de paires) :
   contournés, décrits dans l'ADR 3, rien de publié.
