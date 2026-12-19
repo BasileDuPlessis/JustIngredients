@@ -114,6 +114,9 @@ fn open_file(path: &Path) -> rusqlite::Result<Connection> {
     let mut connection = Connection::open(path)?;
     connection.pragma_update(None, "journal_mode", "WAL")?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
+    // Deleted rows are overwritten, not left in free pages: nothing of a signed-out account
+    // stays readable in the file
+    connection.pragma_update(None, "secure_delete", "ON")?;
     migrate(&mut connection)?;
     Ok(connection)
 }
@@ -183,6 +186,8 @@ fn run(connection: &mut Connection, operation: CacheOperation) -> rusqlite::Resu
             connection.execute_batch(
                 "BEGIN; DELETE FROM meta; DELETE FROM entries; DELETE FROM recipes; COMMIT;",
             )?;
+            // The WAL still holds the old pages until a checkpoint: copied back and emptied now
+            connection.pragma_update(None, "wal_checkpoint", "TRUNCATE")?;
             Ok(CacheOutput::Done)
         }
     }

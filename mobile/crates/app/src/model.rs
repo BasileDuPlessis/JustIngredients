@@ -28,6 +28,9 @@ pub struct Model {
     /// The cache read asked at launch is still to come. A sign-in drops it: what it holds may
     /// be an earlier account's.
     pub(crate) cache_pending: bool,
+    /// Bumped at each sign-in and sign-out, never reset: an answer to a request of an earlier
+    /// session (a slow `/v1` call or token renewal) is dropped, not given to the next account.
+    pub(crate) epoch: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -130,6 +133,8 @@ pub enum Call {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sent {
     pub call: Call,
+    /// The model's `epoch` when it was sent.
+    pub epoch: u64,
     pub generation: u32,
     pub retried: bool,
 }
@@ -160,10 +165,12 @@ impl Model {
     pub(crate) fn reset(&mut self, notice: Option<Notice>) {
         let config = self.config.take();
         let (lang, settings) = (self.lang, self.settings);
+        let epoch = self.epoch.wrapping_add(1);
         *self = Self {
             config,
             lang,
             settings,
+            epoch,
             phase: Phase::SignedOut,
             ..Self::default()
         };

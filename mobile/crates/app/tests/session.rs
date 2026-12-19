@@ -374,3 +374,88 @@ fn a_late_launch_cache_does_not_show_an_earlier_account() -> TestResult {
     assert_eq!(shell.view().list.items, []);
     Ok(())
 }
+
+/// Signs in from the sign-in screen, the code traded for `tokens`.
+fn sign_in_with(shell: &mut Shell, tokens: &str) -> TestResult {
+    shell.send(Event::SignIn);
+    let mut random = shell.take_random()?;
+    shell.answer(&mut random, vec![2; 48])?;
+    let mut browser = shell.take_browser()?;
+    let url = crux_http::Url::parse(&browser.operation.url)?;
+    let state = url
+        .query_pairs()
+        .find(|(key, _)| key == "state")
+        .map(|(_, value)| value.into_owned())
+        .ok_or("no state")?;
+    shell.answer(
+        &mut browser,
+        BrowserOutput::Callback(format!(
+            "{SERVER}/app/callback?code=c2&state={state}&iss=https%3A%2F%2Fji.example"
+        )),
+    )?;
+    let mut token = shell.take_http("POST", &format!("{SERVER}/oauth/token"))?;
+    shell.answer(&mut token, ok_json(tokens))?;
+    Ok(())
+}
+
+const OTHER_TOKENS: &str =
+    r#"{"access_token":"b1","refresh_token":"rb1","token_type":"Bearer","expires_in":3600}"#;
+
+/// A renewal of the previous account that answers after someone else signed in neither
+/// replaces the new tokens nor ends the new session.
+#[test]
+fn a_late_renewal_of_an_earlier_account_is_dropped() -> TestResult {
+    for late in [ok_json(TOKENS), status(400, r#"{"error":"invalid_grant"}"#)] {
+        let mut shell = Shell::launched(Some(session("a1", "r1")), Cached::default())?;
+        let mut me = shell.take_http("GET", &format!("{SERVER}/v1/me"))?;
+        shell.answer(&mut me, status(401, ""))?;
+        let mut renew = shell.take_http("POST", &format!("{SERVER}/oauth/token"))?;
+        shell.send(Event::SignOut);
+        sign_in_with(&mut shell, OTHER_TOKENS)?;
+        shell.pending.clear();
+
+        shell.answer(&mut renew, late)?;
+        assert_eq!(shell.view().screen, Screen::Recipes);
+        assert!(shell.pending.is_empty(), "{:?}", shell.pending);
+        shell.send(Event::Refresh);
+        let page = shell.take_http("GET", &format!("{SERVER}/v1/recipes"))?;
+        assert_eq!(header(&page, "authorization"), Some("Bearer b1"));
+    }
+    Ok(())
+}
+
+/// Answers to the previous account's requests do not reach the next account's screens or
+/// cache.
+#[test]
+fn late_answers_of_an_earlier_account_are_dropped() -> TestResult {
+    let mut shell = Shell::launched(Some(session("a1", "r1")), Cached::default())?;
+    let mut me = shell.take_http("GET", &format!("{SERVER}/v1/me"))?;
+    let mut page = shell.take_http("GET", &format!("{SERVER}/v1/recipes"))?;
+    shell.send(Event::SignOut);
+    sign_in_with(&mut shell, OTHER_TOKENS)?;
+    shell.pending.clear();
+
+    shell.answer(&mut me, ok_json(r#"{"lang":"en","unit_view":"us"}"#))?;
+    shell.answer(&mut page, ok_json(r#"{"recipes":[{"id":1,"name":"Pie","updated_at":"2026-12-17T08:00:00Z"}],"next_cursor":null}"#))?;
+    let view = shell.view();
+    assert_eq!(view.list.items.len(), 0);
+    assert_ne!(view.settings.units, app::Units::Us);
+    assert!(shell.pending.is_empty(), "{:?}", shell.pending);
+    Ok(())
+}
+
+/// A busy token endpoint answers the requests that waited: the deletion stops waiting.
+#[test]
+fn a_busy_renewal_stops_a_waiting_deletion() -> TestResult {
+    let mut shell = Shell::signed_in(Cached::default())?;
+    shell.send(Event::AskDeleteAccount);
+    shell.send(Event::ConfirmDeleteAccount);
+    let mut delete = shell.take_http("DELETE", &format!("{SERVER}/v1/me"))?;
+    shell.answer(&mut delete, status(401, ""))?;
+    let mut renew = shell.take_http("POST", &format!("{SERVER}/oauth/token"))?;
+    shell.answer(&mut renew, status(503, ""))?;
+    let view = shell.view();
+    assert_eq!(view.screen, Screen::Recipes);
+    assert!(!view.settings.deleting);
+    Ok(())
+}

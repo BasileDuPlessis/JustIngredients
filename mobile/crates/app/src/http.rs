@@ -25,6 +25,7 @@ fn header_value(value: &str) -> Option<&str> {
 pub(crate) fn send(model: &mut Model, call: Call) -> Command<Effect, Event> {
     let sent = Sent {
         call,
+        epoch: model.epoch,
         generation: model.auth.generation,
         retried: false,
     };
@@ -81,7 +82,7 @@ fn failed() -> Reply {
 pub(crate) fn post_token(
     model: &Model,
     form: &[(String, String)],
-    answered: fn(Reply) -> Event,
+    answered: impl FnOnce(Reply) -> Event + Send + 'static,
 ) -> Command<Effect, Event> {
     let Some(url) = model
         .config
@@ -105,7 +106,8 @@ pub(crate) fn post_token(
 
 /// An answer to a `/v1` request.
 pub(crate) fn answered(model: &mut Model, sent: Sent, reply: Reply) -> Command<Effect, Event> {
-    if model.phase != Phase::SignedIn {
+    // An earlier session's answer: it belongs to an account that is no longer here
+    if model.phase != Phase::SignedIn || sent.epoch != model.epoch {
         return Command::done();
     }
     if reply == Reply::Unauthorized {
@@ -147,11 +149,16 @@ fn unauthorized(model: &mut Model, sent: Sent) -> Command<Effect, Event> {
     };
     model.auth.refreshing = true;
     let form = auth::refresh_form(session, &config.server, config.platform);
-    post_token(model, &form, Event::Renewed)
+    let epoch = model.epoch;
+    post_token(model, &form, move |reply| Event::Renewed(epoch, reply))
 }
 
 /// The token endpoint answered a renewal.
-pub(crate) fn renewed(model: &mut Model, reply: Reply) -> Command<Effect, Event> {
+pub(crate) fn renewed(model: &mut Model, epoch: u64, reply: Reply) -> Command<Effect, Event> {
+    // An earlier session's renewal: its tokens must not replace the current account's
+    if epoch != model.epoch || !model.auth.refreshing {
+        return Command::done();
+    }
     model.auth.refreshing = false;
     let waiting = std::mem::take(&mut model.auth.waiting);
     if model.phase != Phase::SignedIn {
@@ -177,6 +184,7 @@ pub(crate) fn renewed(model: &mut Model, reply: Reply) -> Command<Effect, Event>
                     model,
                     Sent {
                         call,
+                        epoch,
                         generation,
                         retried: true,
                     },
@@ -185,32 +193,38 @@ pub(crate) fn renewed(model: &mut Model, reply: Reply) -> Command<Effect, Event>
             Command::all(resend.collect::<Vec<_>>()).and(session::save_session(session))
         }
         // No network: each waiting request is answered as offline
-        Reply::Offline => {
-            let answers = waiting.into_iter().map(|call| {
-                answered(
-                    model,
-                    Sent {
-                        call,
-                        generation: model.auth.generation,
-                        retried: true,
-                    },
-                    Reply::Offline,
-                )
-            });
-            let answers: Vec<_> = answers.collect();
-            Command::all(answers).and(render())
-        }
+        Reply::Offline => answer_waiting(model, epoch, waiting, &Reply::Offline),
         // `invalid_grant`, 401, or anything else: the refresh token is no longer good
         Reply::Unauthorized | Reply::Refused { .. } | Reply::NotModified => {
+            // Busy: each waiting request is answered as refused, its screen clears its state
             if matches!(&reply, Reply::Refused { status, .. } if *status == 429 || *status >= 500) {
                 model.list.notice = Some(Notice::Busy);
-                model.list.loading = false;
-                for recipe in &mut model.stack {
-                    recipe.loading = false;
-                }
-                return render();
+                return answer_waiting(model, epoch, waiting, &reply);
             }
             session::expired(model)
         }
     }
+}
+
+/// Answers each request that waited for a renewal with `reply`, without sending it again.
+fn answer_waiting(
+    model: &mut Model,
+    epoch: u64,
+    waiting: Vec<Call>,
+    reply: &Reply,
+) -> Command<Effect, Event> {
+    let answers = waiting.into_iter().map(|call| {
+        answered(
+            model,
+            Sent {
+                call,
+                epoch,
+                generation: model.auth.generation,
+                retried: true,
+            },
+            reply.clone(),
+        )
+    });
+    let answers: Vec<_> = answers.collect();
+    Command::all(answers).and(render())
 }

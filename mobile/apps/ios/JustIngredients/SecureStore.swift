@@ -27,7 +27,18 @@ final class SecureStore: @unchecked Sendable {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
     }
 
+    /// Kept in `UserDefaults`, which an uninstall wipes, unlike the Keychain.
+    private let installedKey = "secureStore.installed"
+
     private func load() -> SecureStoreOutput {
+        // First launch after an install: a Keychain item left by an earlier install (perhaps
+        // another person's, on a handed-down phone) is dropped, not signed in with
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: installedKey) {
+            guard delete() else { return .failed }
+            defaults.set(true, forKey: installedKey)
+            return .loaded(nil)
+        }
         var search = query
         search[kSecReturnData] = true
         search[kSecMatchLimit] = kSecMatchLimitOne

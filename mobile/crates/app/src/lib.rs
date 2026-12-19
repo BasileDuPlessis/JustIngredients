@@ -96,7 +96,7 @@ pub enum Event {
     SignedIn(#[facet(opaque)] Reply),
     #[serde(skip)]
     #[facet(skip)]
-    Renewed(#[facet(opaque)] Reply),
+    Renewed(u64, #[facet(opaque)] Reply),
     #[serde(skip)]
     #[facet(skip)]
     Answered(#[facet(opaque)] Sent, #[facet(opaque)] Reply),
@@ -157,7 +157,7 @@ impl App for JustIngredients {
             Event::RandomGiven(bytes) => session::random_given(model, &bytes),
             Event::BrowserBack(output) => session::browser_back(model, output),
             Event::SignedIn(reply) => session::signed_in(model, reply),
-            Event::Renewed(reply) => http::renewed(model, reply),
+            Event::Renewed(epoch, reply) => http::renewed(model, epoch, reply),
             Event::Answered(sent, reply) => http::answered(model, sent, reply),
             Event::RecipeRead(key, output) => recipe::cache_read(model, key, output),
             Event::Written(ok) => {

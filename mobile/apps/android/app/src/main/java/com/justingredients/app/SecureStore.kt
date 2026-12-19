@@ -36,10 +36,13 @@ class SecureStore(dir: File) {
 
     private fun load(): Session? {
         if (!file.exists()) return null
+        // Outside the try: a Keystore that fails for a moment (seen at boot on some phones)
+        // answers Failed and keeps the file, instead of signing the person out for good
+        val key = key()
         return try {
             val bytes = file.readBytes()
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_SIZE))
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, IV_SIZE))
             Session.bincodeDeserialize(cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE))
         } catch (e: Exception) {
             Log.w(Core.TAG, "saved session unreadable, dropped: ${e.javaClass.simpleName}")
