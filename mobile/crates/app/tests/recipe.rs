@@ -292,7 +292,7 @@ fn a_new_network_while_online_asks_nothing() -> TestResult {
 
 /// What each answer of the server to a recipe check must show. Every status goes through
 /// `crux_http` as on the phone, so a dependency that changes how it reports a status (as
-/// crux_http 0.20.1 did for 304) fails here instead of on the phone.
+/// `crux_http` 0.20.1 did for 304) fails here instead of on the phone.
 #[test]
 fn each_server_answer_shows_what_it_means() -> TestResult {
     #[derive(Debug, PartialEq)]
