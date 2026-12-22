@@ -289,3 +289,51 @@ fn a_new_network_while_online_asks_nothing() -> TestResult {
     assert_eq!(shell.http_count(), 0);
     Ok(())
 }
+
+/// What each answer of the server to a recipe check must show. Every status goes through
+/// `crux_http` as on the phone, so a dependency that changes how it reports a status (as
+/// crux_http 0.20.1 did for 304) fails here instead of on the phone.
+#[test]
+fn each_server_answer_shows_what_it_means() -> TestResult {
+    #[derive(Debug, PartialEq)]
+    enum Shown {
+        /// The recipe, no banner
+        Recipe,
+        /// The recipe kept, with a banner
+        RecipeAndBanner,
+        /// Deleted on the server
+        Gone,
+    }
+    let problem = |status: u16| {
+        format!(r#"{{"type":"about:blank","title":"x","status":{status},"detail":"x","code":"x"}}"#)
+    };
+    let cases = [
+        ("200", ok_json(CREPES_JSON), Shown::Recipe),
+        ("304", status(304, ""), Shown::Recipe),
+        ("400", status(400, &problem(400)), Shown::RecipeAndBanner),
+        ("404", status(404, &problem(404)), Shown::Gone),
+        ("429", status(429, &problem(429)), Shown::RecipeAndBanner),
+        ("500", status(500, ""), Shown::RecipeAndBanner),
+        ("503", status(503, &problem(503)), Shown::RecipeAndBanner),
+        ("offline", offline(), Shown::RecipeAndBanner),
+    ];
+    for (name, answer, expected) in cases {
+        let mut shell = opened(Some(crepes(Some("\"e1\""))))?;
+        let mut fetch = shell.take_http("GET", RECIPE_URL)?;
+        shell.answer(&mut fetch, answer)?;
+        let view = shell.view();
+        let recipe = &view.recipes[0];
+        let shown = if recipe.gone {
+            Shown::Gone
+        } else if measures(&shell).len() == 4 && recipe.banner.is_none() {
+            Shown::Recipe
+        } else if measures(&shell).len() == 4 {
+            Shown::RecipeAndBanner
+        } else {
+            return Err(format!("{name}: the recipe is no longer shown").into());
+        };
+        assert_eq!(shown, expected, "answer {name}, banner {:?}", recipe.banner);
+        assert!(!recipe.loading && !recipe.refreshing, "answer {name}: still loading");
+    }
+    Ok(())
+}
