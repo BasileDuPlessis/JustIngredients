@@ -333,7 +333,10 @@ fn each_server_answer_shows_what_it_means() -> TestResult {
             return Err(format!("{name}: the recipe is no longer shown").into());
         };
         assert_eq!(shown, expected, "answer {name}, banner {:?}", recipe.banner);
-        assert!(!recipe.loading && !recipe.refreshing, "answer {name}: still loading");
+        assert!(
+            !recipe.loading && !recipe.refreshing,
+            "answer {name}: still loading"
+        );
     }
     Ok(())
 }
