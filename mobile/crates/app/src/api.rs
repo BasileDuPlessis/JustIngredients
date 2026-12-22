@@ -108,9 +108,11 @@ pub enum Reply {
 }
 
 impl Reply {
-    /// Reads an answer of `crux_http`, which turns every status but 2xx into an error.
+    /// Reads an answer of `crux_http`, which turns every 4xx and 5xx into an error; a 304
+    /// is an `Ok` with an empty body (since crux_http 0.20.1), so it is read here.
     pub fn from_http(result: crux_http::Result<Response<Vec<u8>>>) -> Self {
         match result {
+            Ok(response) if response.status().as_u16() == 304 => Self::NotModified,
             Ok(mut response) => Self::Ok {
                 etag: response
                     .header("etag")

@@ -55,6 +55,7 @@ fn a_cached_recipe_is_shown_at_once_and_checked_with_its_etag() -> TestResult {
     assert_eq!(header(&fetch, "if-none-match"), Some("\"e1\""));
     shell.answer(&mut fetch, status(304, ""))?;
     assert_eq!(measures(&shell).len(), 4);
+    assert_eq!(shell.view().recipes[0].banner, None);
     assert!(!shell.has_cache(|operation| matches!(operation, CacheOperation::SaveRecipe(_))));
     Ok(())
 }
@@ -255,6 +256,8 @@ fn pulling_a_recipe_asks_it_again() -> TestResult {
     assert!(shell.take_http("GET", RECIPE_URL).is_err());
     shell.answer(&mut again, status(304, ""))?;
     assert!(!shell.view().recipes[0].refreshing);
+    // Unchanged on the server: no error shown
+    assert_eq!(shell.view().recipes[0].banner, None);
     Ok(())
 }
 
