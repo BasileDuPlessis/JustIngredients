@@ -69,6 +69,7 @@ struct Banner: View {
             .padding(.horizontal, Tokens.Space.m)
             .padding(.vertical, Tokens.Space.s)
             .background(Tokens.Palette.banner)
+            .accessibilityIdentifier("banner")
             .onChange(of: text, initial: true) { _, text in
                 AccessibilityNotification.Announcement(text).post()
             }

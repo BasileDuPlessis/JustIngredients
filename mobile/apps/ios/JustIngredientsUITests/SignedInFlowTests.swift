@@ -22,6 +22,13 @@ final class SignedInFlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Tarte aux pommes"].waitForExistence(timeout: 5))
         XCTAssertTrue(ingredient(containing: "250 g").waitForExistence(timeout: 5), "farine, 250 g")
 
+        // Pull to refresh: the fake server answers 304 (same ETag), which is no error.
+        let list = app.collectionViews.firstMatch
+        list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+            .press(forDuration: 0.1, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+        XCTAssertFalse(app.staticTexts["banner"].waitForExistence(timeout: 3), "a 304 shows no banner")
+        XCTAssertTrue(ingredient(containing: "250 g").exists, "the recipe is still shown")
+
         // Scaling, computed in the core on the phone.
         let scale = app.textFields["Scale"]
         scale.tap()

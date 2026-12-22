@@ -2,7 +2,8 @@
 """A fake JustIngredients server for trying the apps without Telegram (development only).
 
 Serves what the core asks for: GET /oauth/authorize (signs in at once), POST /oauth/token
-(any code), GET and DELETE /v1/me, GET /v1/recipes (?q= filters by name), GET /v1/recipes/{id}. Plain HTTP, so the library must
+(any code), GET and DELETE /v1/me, GET /v1/recipes (?q= filters by name), GET /v1/recipes/{id} (with an ETag: a 304 when
+If-None-Match matches, as the real server). Plain HTTP, so the library must
 be built with `dev-http` (build-android.sh --dev-http). No real data, nothing stored.
 
 Android emulator:
@@ -20,6 +21,7 @@ ASWebAuthenticationSession catches: /oauth/authorize redirects there, no manual 
     ./scripts/run-ios-sim.sh http://127.0.0.1:8787
 """
 
+import hashlib
 import json
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -80,10 +82,12 @@ def card(rid, recipe):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def send_json(self, status, body, content_type="application/json"):
+    def send_json(self, status, body, content_type="application/json", etag=None):
         data = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", content_type)
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -135,7 +139,14 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 rid = 0
             if rid in RECIPES:
-                self.send_json(200, card(rid, RECIPES[rid]))
+                body = card(rid, RECIPES[rid])
+                etag = '"' + hashlib.sha256(json.dumps(body).encode()).hexdigest()[:16] + '"'
+                if self.headers.get("If-None-Match") == etag:
+                    self.send_response(304)
+                    self.send_header("ETag", etag)
+                    self.end_headers()
+                else:
+                    self.send_json(200, body, etag=etag)
             else:
                 self.not_found()
         else:
