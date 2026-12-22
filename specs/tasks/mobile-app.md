@@ -1,6 +1,6 @@
 # Application mobile iOS et Android : Rust + Crux + BoltFFI + SwiftUI / Compose (plan)
 
-Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 en production (v48, 2026-12-17), M5, M6 et M7 faits dans le code (2026-12-17), M8 fait dans le code (2026-12-18), M9 fait dans le code (2026-12-19), M10 à faire.
+Statut : M0 fait (ADR 1 à 3), M1 fait (squelette), M2 en production (2026-12-16), M3 et M4 en production (v48, 2026-12-17), M5, M6 et M7 faits dans le code (2026-12-17), M8 fait dans le code (2026-12-18), M9 fait dans le code (2026-12-19), M10 fait sur Android (2026-12-22 ; l'iPhone attend le compte Apple), M11 à faire.
 - 2026-12-14 : plan rédigé à partir du code en v46 (schéma 17) et de l'architecture cible du
   propriétaire (moteur Rust partagé, deux interfaces natives, sans WebView).
 - 2026-12-15 : le propriétaire choisit **Crux + BoltFFI** à la place d'UniFFI seul.
@@ -292,6 +292,39 @@ Encore ouvertes (à demander avant M11) :
 - BoltFFI (`deployment_target` non transmis à cargo) : brouillon
   `drafts/boltffi-deployment-target.md`. Le propriétaire a choisi de ne pas le publier pour
   l'instant (2026-12-15).
+
+**M10 en détail (fait sur Android le 2026-12-22).** Revue de code indépendante, puis essais
+sur un vrai téléphone (Pixel 10 Pro, en 4G) contre le staging. Le propriétaire n'a pas encore
+d'iPhone ni de compte Apple payant : les essais iOS (VoiceOver, vraie connexion Telegram,
+Universal Links) attendent, l'iOS ne passe que par le test d'interface du simulateur.
+- **Revue** (commit `2618903`) : une « époque » de session dans le cœur, incrémentée à chaque
+  connexion et déconnexion, jette les réponses `/v1` et les renouvellements de jeton d'un compte
+  précédent ; un point de jeton occupé répond aux requêtes en attente (suppression et recherche
+  ne restent plus bloquées). Cache : `secure_delete` et troncature du WAL à l'effacement.
+  Android : une erreur passagère du Keystore ne supprime plus la session. iOS : une session du
+  trousseau laissée par une installation précédente est oubliée au premier lancement.
+- **Essais réussis** : vraie connexion Telegram et retour par App Link, liste, recette (échelle,
+  vue US, liens), hors ligne, rechargement, TalkBack, déconnexion, suppression du compte
+  (seulement les données du staging : rien côté Telegram).
+- **Rechargement** (demandé par le propriétaire, commit `6ecf96c`) : `RefreshRecipe` (tirer
+  pour recharger une recette), `Online` (le shell signale chaque nouveau réseau ; le cœur ne
+  recharge que ce qui était hors ligne), `Resume` recharge aussi les recettes ouvertes,
+  `RecipeView.refreshing`. Cœur, Android et iOS.
+- **Bogue trouvé sur le téléphone** (commit `d25d6f6`) : depuis `crux_http` 0.20.1, un 304
+  arrive en `Ok` au corps vide et non plus en erreur ; le cœur y voyait une recette illisible
+  (« Une erreur est survenue ») à chaque rechargement d'une recette inchangée. Les tests du 304
+  ne vérifiaient pas l'absence de bandeau. Garde-fous (commits `7b187de`, `b488abb`) : le test
+  `each_server_answer_shows_what_it_means` (une ligne par statut, à travers `crux_http`), le
+  faux serveur envoie un `ETag` et répond 304, le test d'interface iOS tire pour recharger et
+  vérifie qu'aucun bandeau (`banner`) n'apparaît ; règle de mise à jour des dépendances dans
+  `mobile/CLAUDE.md`. Les deux tests échouent sans la correction.
+- **Ce que le staging apprend** : un APK installé pendant que le staging est arrêté ne vérifie
+  pas son App Link (la connexion finit sur la page « retournez dans l'app ») ; le remettre dans
+  Réglages > Apps > Ouvrir par défaut, ou réinstaller. L'arrêt nocturne du staging part souvent
+  vers 08 h 20 UTC. Sans adb (Defender du Mac), l'APK passe par Google Drive, sans Logcat.
+- **Pour M11** : un garde-fou contre une bibliothèque `--dev-http` dans un build de release ;
+  pas de test d'interface Android automatique (le 304 n'y est gardé que par le test du cœur) ;
+  des messages d'erreur plus parlants que « Une erreur est survenue » (au choix du propriétaire).
 
 **M9 en détail (fait dans le code le 2026-12-19).** Jetons, langues, thème sombre et icône,
 des deux côtés. Choix du propriétaire (2026-12-19) : accent **vert herbe** `#2E7D32`, **toujours
