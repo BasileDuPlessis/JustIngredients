@@ -8,6 +8,7 @@ struct RootView: View {
     let view: ViewModel
     let send: (Event) -> Void
     let refresh: () async -> Void
+    let refreshRecipe: () async -> Void
     @State private var settingsOpen = false
 
     var body: some View {
@@ -27,7 +28,7 @@ struct RootView: View {
                         case let .recipe(depth, id):
                             if depth < view.recipes.count, view.recipes[depth].id == id {
                                 // Its own state per recipe: the scale field of the one below is not reused.
-                                RecipeScreen(view: view.recipes[depth], send: send).id(route)
+                                RecipeScreen(view: view.recipes[depth], send: send, refresh: refreshRecipe).id(route)
                             }
                         }
                     }

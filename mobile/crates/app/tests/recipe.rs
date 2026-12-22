@@ -237,3 +237,52 @@ fn the_screen_stays_on_until_the_last_recipe_is_left() -> TestResult {
     assert!(!shell.view().settings.keep_awake);
     Ok(())
 }
+
+/// Pull to refresh on a recipe: asked again with its `ETag`, the indicator on until answered.
+#[test]
+fn pulling_a_recipe_asks_it_again() -> TestResult {
+    let mut shell = opened(Some(crepes(Some("\"e1\""))))?;
+    let mut first = shell.take_http("GET", RECIPE_URL)?;
+    shell.answer(&mut first, status(304, ""))?;
+
+    shell.send(Event::RefreshRecipe);
+    assert!(shell.view().recipes[0].refreshing);
+    assert!(!shell.view().recipes[0].loading);
+    let mut again = shell.take_http("GET", RECIPE_URL)?;
+    assert_eq!(header(&again, "if-none-match"), Some("\"e1\""));
+    // Pulled twice: asked once
+    shell.send(Event::RefreshRecipe);
+    assert!(shell.take_http("GET", RECIPE_URL).is_err());
+    shell.answer(&mut again, status(304, ""))?;
+    assert!(!shell.view().recipes[0].refreshing);
+    Ok(())
+}
+
+/// The network back after an offline answer: the list and the open recipe are asked again.
+#[test]
+fn the_network_back_reloads_what_was_offline() -> TestResult {
+    let mut shell = opened(None)?;
+    let mut first = shell.take_http("GET", RECIPE_URL)?;
+    shell.answer(&mut first, offline())?;
+    assert!(shell.view().recipes[0].banner.is_some());
+
+    shell.send(Event::Online);
+    shell.take_http("GET", &format!("{SERVER}/v1/recipes"))?;
+    let mut again = shell.take_http("GET", RECIPE_URL)?;
+    shell.answer(&mut again, ok_json(CREPES_JSON))?;
+    let view = shell.view();
+    assert_eq!(view.recipes[0].banner, None);
+    assert_eq!(view.recipes[0].title, "Crêpes");
+    Ok(())
+}
+
+/// A new network while everything is online (Wi-Fi to 4G): nothing is asked.
+#[test]
+fn a_new_network_while_online_asks_nothing() -> TestResult {
+    let mut shell = Shell::signed_in(Cached::default())?;
+    let mut page = shell.take_http("GET", &format!("{SERVER}/v1/recipes"))?;
+    shell.answer(&mut page, ok_json(r#"{"recipes":[],"next_cursor":null}"#))?;
+    shell.send(Event::Online);
+    assert_eq!(shell.http_count(), 0);
+    Ok(())
+}

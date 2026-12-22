@@ -26,6 +26,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -76,108 +77,114 @@ fun RecipeScreen(view: RecipeView, send: (Event) -> Unit) {
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
-            view.banner?.let { banner -> item { Banner(banner) } }
-            if (view.gone) {
+        PullToRefreshBox(
+            isRefreshing = view.refreshing,
+            onRefresh = { send(Event.RefreshRecipe) },
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                view.banner?.let { banner -> item { Banner(banner) } }
+                if (view.gone) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(Space.l), contentAlignment = Alignment.Center) {
+                            Button(onClick = { send(Event.LeaveRecipe) }) { Text(stringResource(R.string.back)) }
+                        }
+                    }
+                    return@LazyColumn
+                }
+                view.memo?.let { memo ->
+                    item { Text(memo, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s)) }
+                }
                 item {
-                    Box(Modifier.fillMaxWidth().padding(Space.l), contentAlignment = Alignment.Center) {
-                        Button(onClick = { send(Event.LeaveRecipe) }) { Text(stringResource(R.string.back)) }
+                    Text(
+                        stringResource(R.string.units_label),
+                        style = Typography.label,
+                        modifier = Modifier.padding(start = Space.m, top = Space.s),
+                    )
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.xs)) {
+                        UNIT_LABELS.forEachIndexed { index, (units, label) ->
+                            SegmentedButton(
+                                selected = view.units == units,
+                                onClick = { send(Event.SetUnits(units)) },
+                                shape = SegmentedButtonDefaults.itemShape(index, UNIT_LABELS.size),
+                            ) { Text(stringResource(label), maxLines = 1) }
+                        }
                     }
                 }
-                return@LazyColumn
-            }
-            view.memo?.let { memo ->
-                item { Text(memo, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s)) }
-            }
-            item {
-                Text(
-                    stringResource(R.string.units_label),
-                    style = Typography.label,
-                    modifier = Modifier.padding(start = Space.m, top = Space.s),
-                )
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.xs)) {
-                    UNIT_LABELS.forEachIndexed { index, (units, label) ->
-                        SegmentedButton(
-                            selected = view.units == units,
-                            onClick = { send(Event.SetUnits(units)) },
-                            shape = SegmentedButtonDefaults.itemShape(index, UNIT_LABELS.size),
-                        ) { Text(stringResource(label), maxLines = 1) }
-                    }
-                }
-            }
-            item {
-                OutlinedTextField(
-                    value = scale,
-                    onValueChange = {
-                        scale = it
-                        send(Event.SetScale(it))
-                    },
-                    label = { Text(stringResource(R.string.scale_label)) },
-                    placeholder = { Text(stringResource(R.string.scale_hint)) },
-                    singleLine = true,
-                    isError = view.scaleError != null,
-                    supportingText = (view.scaleError ?: view.scaleLine)?.let { line ->
-                        { Text(line, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.s),
-                )
-            }
-            item {
-                Text(
-                    stringResource(R.string.ingredients),
-                    style = Typography.section,
-                    modifier = Modifier.padding(start = Space.m, top = Space.s, bottom = Space.xs).semantics { heading() },
-                )
-            }
-            if (view.loading) {
                 item {
-                    val loading = stringResource(R.string.loading)
-                    Box(Modifier.fillMaxWidth().padding(Space.l), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.semantics { contentDescription = loading })
-                    }
-                }
-            }
-            items(view.ingredients) { ingredient ->
-                val converted = stringResource(R.string.converted)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(Space.m),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Space.m, vertical = Space.s)
-                        .semantics(mergeDescendants = true) {
-                            if (ingredient.converted) stateDescription = converted
+                    OutlinedTextField(
+                        value = scale,
+                        onValueChange = {
+                            scale = it
+                            send(Event.SetScale(it))
                         },
-                ) {
-                    Text(
-                        ingredient.measure,
-                        style = Typography.body,
-                        // A converted measure is in italics (the view did not save it like that).
-                        fontStyle = if (ingredient.converted) FontStyle.Italic else FontStyle.Normal,
-                        modifier = Modifier.weight(0.35f),
+                        label = { Text(stringResource(R.string.scale_label)) },
+                        placeholder = { Text(stringResource(R.string.scale_hint)) },
+                        singleLine = true,
+                        isError = view.scaleError != null,
+                        supportingText = (view.scaleError ?: view.scaleLine)?.let { line ->
+                            { Text(line, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.s),
                     )
-                    Text(ingredient.name, style = Typography.body, modifier = Modifier.weight(0.65f))
                 }
-            }
-            if (view.linked.isNotEmpty()) {
                 item {
                     Text(
-                        stringResource(R.string.linked),
+                        stringResource(R.string.ingredients),
                         style = Typography.section,
-                        modifier = Modifier.padding(start = Space.m, top = Space.m, bottom = Space.xs).semantics { heading() },
+                        modifier = Modifier.padding(start = Space.m, top = Space.s, bottom = Space.xs).semantics { heading() },
                     )
                 }
-                items(view.linked, key = { it.id }) { linked ->
-                    ListItem(
-                        headlineContent = { Text(linked.name) },
-                        modifier = Modifier.clickable { send(Event.OpenRecipe(linked.id)) },
-                    )
-                    HorizontalDivider()
+                if (view.loading) {
+                    item {
+                        val loading = stringResource(R.string.loading)
+                        Box(Modifier.fillMaxWidth().padding(Space.l), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.semantics { contentDescription = loading })
+                        }
+                    }
                 }
-            }
-            item {
-                KeepAwakeRow(view.keepAwake) { send(Event.SetKeepAwake(it)) }
+                items(view.ingredients) { ingredient ->
+                    val converted = stringResource(R.string.converted)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Space.m),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Space.m, vertical = Space.s)
+                            .semantics(mergeDescendants = true) {
+                                if (ingredient.converted) stateDescription = converted
+                            },
+                    ) {
+                        Text(
+                            ingredient.measure,
+                            style = Typography.body,
+                            // A converted measure is in italics (the view did not save it like that).
+                            fontStyle = if (ingredient.converted) FontStyle.Italic else FontStyle.Normal,
+                            modifier = Modifier.weight(0.35f),
+                        )
+                        Text(ingredient.name, style = Typography.body, modifier = Modifier.weight(0.65f))
+                    }
+                }
+                if (view.linked.isNotEmpty()) {
+                    item {
+                        Text(
+                            stringResource(R.string.linked),
+                            style = Typography.section,
+                            modifier = Modifier.padding(start = Space.m, top = Space.m, bottom = Space.xs).semantics { heading() },
+                        )
+                    }
+                    items(view.linked, key = { it.id }) { linked ->
+                        ListItem(
+                            headlineContent = { Text(linked.name) },
+                            modifier = Modifier.clickable { send(Event.OpenRecipe(linked.id)) },
+                        )
+                        HorizontalDivider()
+                    }
+                }
+                item {
+                    KeepAwakeRow(view.keepAwake) { send(Event.SetKeepAwake(it)) }
+                }
             }
         }
     }

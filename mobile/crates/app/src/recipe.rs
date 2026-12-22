@@ -206,6 +206,46 @@ fn failed(model: &mut Model, key: u64, notice: Notice) -> Command<Effect, Event>
     render()
 }
 
+/// Asks the server again for the recipe under `key` (`If-None-Match`: a 304 if unchanged).
+fn reload(model: &mut Model, key: u64) -> Command<Effect, Event> {
+    let Some(recipe) = model.recipe_mut(key) else {
+        return Command::done();
+    };
+    // Already asked, or deleted on the server
+    if recipe.loading || recipe.gone {
+        return Command::done();
+    }
+    recipe.loading = true;
+    recipe.notice = None;
+    let call = Call::Recipe {
+        key,
+        id: recipe.id,
+        etag: recipe.data.as_ref().and_then(|data| data.etag.clone()),
+    };
+    http::send(model, call)
+}
+
+/// Pull to refresh on the recipe on top.
+pub(crate) fn reload_top(model: &mut Model) -> Command<Effect, Event> {
+    if model.phase != Phase::SignedIn {
+        return Command::done();
+    }
+    let Some(key) = model.stack.last().map(|recipe| recipe.key) else {
+        return Command::done();
+    };
+    render().and(reload(model, key))
+}
+
+/// Back in the foreground or on the network: every open recipe, the one on top first.
+pub(crate) fn reload_all(model: &mut Model) -> Command<Effect, Event> {
+    if model.phase != Phase::SignedIn {
+        return Command::done();
+    }
+    let keys: Vec<u64> = model.stack.iter().rev().map(|recipe| recipe.key).collect();
+    let reloads: Vec<_> = keys.into_iter().map(|key| reload(model, key)).collect();
+    render().and(Command::all(reloads))
+}
+
 pub(crate) fn leave(model: &mut Model) -> Command<Effect, Event> {
     if model.stack.pop().is_none() {
         return Command::done();

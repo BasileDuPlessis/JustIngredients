@@ -57,11 +57,14 @@ pub struct ListItem {
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent states of one screen
 pub struct RecipeView {
     pub id: i64,
     pub title: String,
     pub memo: Option<String>,
     pub loading: bool,
+    /// Asked again while shown (pull to refresh, network back): the gesture's indicator.
+    pub refreshing: bool,
     pub banner: Option<String>,
     /// The recipe was deleted: the screen says so, with `banner`, and offers to go back.
     pub gone: bool,
@@ -207,6 +210,7 @@ fn recipe_view(model: &Model, recipe: &Recipe) -> RecipeView {
             .and_then(|data| data.memo.clone())
             .or_else(|| recipe.entry.as_ref().and_then(|entry| entry.memo.clone())),
         loading: recipe.loading && data.is_none(),
+        refreshing: recipe.loading && data.is_some(),
         banner: banner.map(|notice| notice.text(model.lang)),
         gone: recipe.gone,
         units,

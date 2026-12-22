@@ -49,8 +49,11 @@ pub enum Event {
     // From the shell
     /// Once, when the core is created.
     Start(StartConfig),
-    /// The app comes back to the foreground: the list is refreshed.
+    /// The app comes back to the foreground: the list and the open recipes are refreshed.
     Resume,
+    /// The phone has a network again: if something was offline, the list and the open
+    /// recipes are refreshed. Sent by the shell at each new network; ignored otherwise.
+    Online,
     SignIn,
     SignOut,
     AskDeleteAccount,
@@ -58,6 +61,8 @@ pub enum Event {
     ConfirmDeleteAccount,
     /// Pull to refresh.
     Refresh,
+    /// Pull to refresh on the recipe on top.
+    RefreshRecipe,
     /// The search field changed: filters the list on the phone at once.
     SetQuery(String),
     /// The search was submitted: asks the server, best results first.
@@ -136,7 +141,16 @@ impl App for JustIngredients {
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         match event {
             Event::Start(config) => session::start(model, &config),
-            Event::Resume | Event::Refresh => list::refresh(model),
+            Event::Refresh => list::refresh(model),
+            Event::Resume => list::refresh(model).and(recipe::reload_all(model)),
+            Event::Online => {
+                if model.list.offline || model.stack.iter().any(|recipe| recipe.offline) {
+                    list::refresh(model).and(recipe::reload_all(model))
+                } else {
+                    Command::done()
+                }
+            }
+            Event::RefreshRecipe => recipe::reload_top(model),
             Event::SignIn => session::sign_in(model),
             Event::SignOut => session::sign_out(model, None),
             Event::AskDeleteAccount => session::ask_delete(model, true),

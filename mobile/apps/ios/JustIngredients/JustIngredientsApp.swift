@@ -20,7 +20,7 @@ struct JustIngredientsApp: SwiftUI.App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(view: core.view, send: core.send, refresh: core.refresh)
+            RootView(view: core.view, send: core.send, refresh: core.refresh, refreshRecipe: core.refreshRecipe)
                 .background(SignInSheet(core: core))
                 .onOpenURL(perform: core.callback)
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in

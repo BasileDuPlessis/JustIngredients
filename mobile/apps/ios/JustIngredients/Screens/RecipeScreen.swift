@@ -4,12 +4,14 @@ import SwiftUI
 struct RecipeScreen: View {
     let view: RecipeView
     let send: (Event) -> Void
+    let refresh: () async -> Void
     @State private var scale: String
     @FocusState private var scaleFocused: Bool
 
-    init(view: RecipeView, send: @escaping (Event) -> Void) {
+    init(view: RecipeView, send: @escaping (Event) -> Void, refresh: @escaping () async -> Void) {
         self.view = view
         self.send = send
+        self.refresh = refresh
         _scale = State(initialValue: view.scaleInput)
     }
 
@@ -26,6 +28,7 @@ struct RecipeScreen: View {
             }
         }
         .listStyle(.insetGrouped)
+        .refreshable { await refresh() }
         .navigationTitle(view.title)
         .navigationBarTitleDisplayMode(.inline)
     }

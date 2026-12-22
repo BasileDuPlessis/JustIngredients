@@ -1,6 +1,7 @@
 // The generated types are plain values that do not say Sendable (never edited by hand).
 @preconcurrency import App
 import Foundation
+import Network
 import Observation
 import OSLog
 import Shared
@@ -31,6 +32,9 @@ final class Core {
     @ObservationIgnored private let secureStore: SecureStore
     // One queue, so the session's reads and writes keep the order the core asked for.
     @ObservationIgnored private let storage = DispatchQueue(label: "com.justingredients.app.storage")
+    // Each usable network (the first one at start too) is told to the core, which reloads only
+    // what was offline.
+    @ObservationIgnored private let network = NWPathMonitor()
 
     init(dataDir: String, secureStore: SecureStore, server: String, locale: String) {
         self.secureStore = secureStore
@@ -38,6 +42,13 @@ final class Core {
         ffi = CoreFfi(shell: ShellBridge(core: self), dataDir: dataDir)
         readView()
         send(.start(StartConfig(server: server, platform: .ios, locale: locale)))
+        network.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.send(.online) }
+            }
+        }
+        network.start(queue: DispatchQueue(label: "com.justingredients.app.network"))
     }
 
     /// Hands an event over. The view is read back at once (not only on the next Render):
@@ -56,6 +67,14 @@ final class Core {
     func refresh() async {
         send(.refresh)
         for _ in 0..<150 where view.list.loading {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    /// A pull on the recipe on top: asks it again, and returns once answered (15 s at most).
+    func refreshRecipe() async {
+        send(.refreshRecipe)
+        for _ in 0..<150 where view.recipes.last?.refreshing == true {
             try? await Task.sleep(for: .milliseconds(100))
         }
     }

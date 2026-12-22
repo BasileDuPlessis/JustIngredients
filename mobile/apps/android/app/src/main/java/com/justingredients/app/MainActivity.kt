@@ -2,6 +2,8 @@ package com.justingredients.app
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
@@ -28,6 +30,14 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val core get() = (application as JustIngredientsApp).core
     private var started = false
+
+    /// Each new network (one at registration too) is told to the core, which reloads only what
+    /// was offline.
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            runOnUiThread { core.send(Event.Online) }
+        }
+    }
     // The tab was asked for and this activity has not paused yet: not "open" until it has.
     private var tabStarting = false
 
@@ -69,6 +79,12 @@ class MainActivity : ComponentActivity() {
         // Back in the foreground: the core refreshes the list. Not at launch (Start does it).
         if (started) core.send(Event.Resume)
         started = true
+        getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
     }
 
     override fun onPause() {
